@@ -1,0 +1,1948 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>語音朗讀課文自動評分與構音錯誤分析系統</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Iansui (芫荽字體) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Iansui&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Iansui"', 'sans-serif'],
+            serif: ['"Iansui"', 'serif'],
+          },
+          colors: {
+            paper: '#FAF8F5',
+            ink: '#2C3338',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #F4F2EE;
+      color: #2C3338;
+      font-family: 'Iansui', sans-serif;
+    }
+
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      50% { transform: scale(1.3); opacity: 0.25; }
+      100% { transform: scale(0.85); opacity: 0.9; }
+    }
+    .mic-pulse {
+      animation: pulse-ring 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    /* 台灣標準直式注音排版 */
+    .char-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.14em 0.16em;
+      margin: 0.14em 0.08em;
+      border-radius: 0.45rem;
+      vertical-align: middle;
+      transition: all 0.2s ease;
+    }
+    .bopomofo-cell {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      line-height: 1;
+    }
+    .hanzi-glyph {
+      font-family: 'Iansui', serif;
+      line-height: 1.15;
+    }
+    /* 直式注音群組（符號 + 右側聲調） */
+    .zhuyin-stack {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      margin-left: 0.14em;
+      font-family: 'Iansui', sans-serif;
+      font-size: 0.44em;
+      line-height: 1.05;
+      color: #4B5563;
+      user-select: none;
+    }
+    .zhuyin-main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      letter-spacing: 0;
+    }
+    .zhuyin-neutral {
+      font-size: 1.1em;
+      line-height: 0.6;
+      margin-bottom: 0.1em;
+      font-weight: 700;
+    }
+    .zhuyin-tone {
+      font-size: 1.1em;
+      line-height: 1;
+      margin-left: 0.06em;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+    }
+    /* 隱藏注音模式 */
+    .hide-zhuyin .zhuyin-stack {
+      display: none !important;
+    }
+
+    /* 四種對齊狀態樣式 */
+    .state-correct {
+      background-color: #DCFCE7;
+      color: #166534;
+    }
+    .state-correct .zhuyin-stack {
+      color: #15803D;
+    }
+    .state-wrong {
+      background-color: #FEE2E2;
+      color: #991B1B;
+      border-bottom: 3px solid #DC2626;
+    }
+    .state-wrong .zhuyin-stack {
+      color: #B91C1C;
+    }
+    .state-missed {
+      background-color: #FEF3C7;
+      color: #B45309;
+      text-decoration: underline wavy #EA580C;
+      text-underline-offset: 4px;
+    }
+    .state-missed .zhuyin-stack {
+      color: #C2410C;
+    }
+    .state-pending {
+      color: #374151;
+      background-color: transparent;
+    }
+    .char-punct {
+      display: inline-flex;
+      align-items: center;
+      color: #9CA3AF;
+      margin: 0 0.08em;
+      font-family: 'Iansui', serif;
+      vertical-align: middle;
+    }
+
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #F1EFEA; border-radius: 8px; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 8px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-200 selection:text-emerald-900">
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-stone-200 shadow-sm">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-xl font-bold text-stone-800 tracking-tight">語音朗讀課文自動評分與構音錯誤分析系統</h1>
+          <p class="text-xs text-stone-500">階層式資料庫 · 1 分鐘隱形計時 · Levenshtein 逐字對齊 · 台灣標準直式注音</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- 寬鬆/嚴格模式切換 -->
+        <label class="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm text-stone-600 bg-stone-100 hover:bg-stone-200/70 px-3 py-1.5 rounded-full transition">
+          <input type="checkbox" id="fuzzyModeToggle" class="w-4 h-4 accent-emerald-600 rounded" checked />
+          <span class="font-medium">寬鬆模式</span>
+          <span class="hidden md:inline text-xs text-stone-400">(忽略簡繁/語助詞)</span>
+        </label>
+
+        <!-- 麥克風狀態燈 -->
+        <div id="statusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-stone-100 text-stone-600 text-xs sm:text-sm font-medium border border-stone-200">
+          <span class="relative flex h-2.5 w-2.5">
+            <span id="statusDotPing" class="hidden absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75 mic-pulse"></span>
+            <span id="statusDot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-stone-400"></span>
+          </span>
+          <span id="statusText">準備就緒</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 友善提示橫幅 -->
+  <div id="alertBanner" class="hidden max-w-[1440px] mx-auto px-4 sm:px-6 mt-4">
+    <div class="flex items-start gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 shadow-sm">
+      <svg class="w-5 h-5 text-amber-600 mt-0.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+      </svg>
+      <div class="flex-1 text-sm leading-relaxed" id="alertBannerText"></div>
+      <button type="button" onclick="hideAlert()" class="text-amber-500 hover:text-amber-700 p-1 rounded-lg">✕</button>
+    </div>
+  </div>
+
+  <!-- 主要三欄版面 -->
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- 左側欄：文件夾與單篇課文階層式資料庫 -->
+    <aside class="lg:col-span-3 flex flex-col gap-4">
+      <div class="bg-white rounded-2xl border border-stone-200/80 shadow-sm p-4 flex flex-col lg:max-h-[calc(100vh-6.5rem)]">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-bold text-stone-800 flex items-center gap-1.5">
+            <span>📚</span> 課文資料庫
+            <span id="dbTotalCount" class="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">6</span>
+          </h2>
+          <!-- 雲端自動同步狀態徽章 -->
+          <span id="cloudSyncBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-500 border border-stone-200">
+            <span id="cloudSyncDot" class="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
+            <span id="cloudSyncText">連線中</span>
+          </span>
+        </div>
+
+        <!-- 新增文件夾 / 新增課文 按鈕組 -->
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          <button type="button" id="openAddFolderBtn" class="text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-2 rounded-xl transition flex items-center justify-center gap-1">
+            <span>📁</span> 新增文件夾
+          </button>
+          <button type="button" id="openAddPassageBtn" class="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-2 rounded-xl transition shadow-sm flex items-center justify-center gap-1">
+            <span>＋</span> 新增課文
+          </button>
+        </div>
+
+        <!-- 樹狀清單容器（文件夾 + 根目錄單篇課文） -->
+        <div id="dbTreeContainer" class="flex-1 overflow-y-auto space-y-2 pr-1 min-h-[200px]">
+          <!-- 由 JS 動態渲染 -->
+        </div>
+
+        <!-- 重設預設資料庫 -->
+        <div class="pt-3 mt-3 border-t border-stone-100 space-y-2">
+          <!-- 新增：JSON 匯出 / 匯入備份按鈕 -->
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="exportDbBtn" class="text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1 min-h-[40px]">
+              <span>📤</span> 匯出備份
+            </button>
+            <button type="button" id="importDbBtn" class="text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1 min-h-[40px]">
+              <span>📥</span> 匯入備份
+            </button>
+            <input type="file" id="importFileInput" accept=".json,application/json" class="hidden" />
+          </div>
+          <button type="button" id="resetDbBtn" class="w-full text-xs font-medium text-stone-500 hover:text-rose-600 hover:bg-rose-50 py-2 rounded-lg transition">
+            ↺ 重設預設資料庫
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 中間主區：注音切換、課文閱讀區、隱藏狀態、控制列、模擬測試 -->
+    <section class="lg:col-span-6 flex flex-col gap-5">
+
+      <!-- 課文卡片 -->
+      <div class="bg-[#FAF8F5] rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+        <!-- 卡片標頭：課文標題 + 注音/純國字切換 -->
+        <div class="px-5 py-3.5 bg-white/90 border-b border-stone-200/70 flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="passageFolderBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">文件夾</span>
+              <h2 id="passageTitle" class="text-lg font-bold text-stone-800 font-serif truncate">載入中...</h2>
+            </div>
+            <p id="passageMeta" class="text-xs text-stone-500 mt-0.5">課文總字數：0 字</p>
+          </div>
+
+          <!-- 有注音 / 純國字 切換開關 -->
+          <div class="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200 shrink-0" role="group" aria-label="注音顯示切換">
+            <button type="button" id="btnModeZhuyin" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-emerald-700 shadow-sm">
+              有注音
+            </button>
+            <button type="button" id="btnModePlain" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-stone-500 hover:text-stone-800">
+              純國字
+            </button>
+          </div>
+        </div>
+
+        <!-- 四色狀態圖例 -->
+        <div id="legendBar" class="px-5 py-2 bg-stone-50/70 border-b border-stone-200/50 flex flex-wrap items-center gap-3 text-[11px] text-stone-600">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-emerald-200 inline-block"></span> 正確</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-red-200 border-b-2 border-red-600 inline-block"></span> 錯誤（替換音）</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-amber-100 border-b-2 border-orange-500 inline-block"></span> 漏唸</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded bg-stone-200 inline-block"></span> 未唸到</span>
+        </div>
+
+        <!-- 狀態 1：課文顯示區 -->
+        <div id="passageDisplay" class="p-6 sm:p-8 min-h-[270px] text-2xl sm:text-[28px] leading-[2.3] tracking-wide text-stone-700 select-text break-words">
+          <!-- 動態產生注音字塊 -->
+        </div>
+
+        <!-- 狀態 2：時間到 / 提前結束後的隱藏課文提示 -->
+        <div id="hiddenNoticeCard" class="hidden p-8 sm:p-12 min-h-[270px] flex flex-col items-center justify-center text-center bg-stone-50/90">
+          <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-4 shadow-sm">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+            </svg>
+          </div>
+          <h3 id="hiddenNoticeTitle" class="text-xl font-bold text-stone-800 mb-2">時間到！測驗結束，課文已自動隱藏</h3>
+          <p class="text-sm text-stone-500 max-w-md leading-relaxed">
+            請查看右側的成績摘要與構音錯誤分析。老師可點擊「老師檢視批改對照」按鈕來展開逐字批改與錯誤發音明細。
+          </p>
+        </div>
+
+        <!-- 頂部正確率進度條（非時間） -->
+        <div class="h-1.5 w-full bg-stone-200/70">
+          <div id="accuracyProgressBarTop" class="h-full bg-emerald-500 transition-all duration-300 ease-out" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- 朗讀控制按鈕列 -->
+      <div class="bg-white rounded-2xl border border-stone-200/80 shadow-sm p-4 sm:p-5 flex flex-col gap-4">
+        <!-- 朗讀中提示（嚴格不顯示任何倒數或經過時間） -->
+        <div id="readingBanner" class="hidden flex flex-wrap items-center justify-between gap-2 py-2.5 px-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold">
+          <div class="flex items-center gap-2.5">
+            <span class="relative flex h-3 w-3">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+            </span>
+            <span>朗讀進行中，請專心唸讀…</span>
+          </div>
+          <span id="reconnectBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/80 text-emerald-700 border border-emerald-200">
+            連線穩定
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button type="button" id="startBtn" class="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold shadow-sm transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+            </svg>
+            <span>開始朗讀</span>
+          </button>
+
+          <button type="button" id="finishEarlyBtn" disabled class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-stone-200 disabled:text-stone-400 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold shadow-sm transition text-sm">
+            <span>提前結束並隱藏課文</span>
+          </button>
+
+          <button type="button" id="resetBtn" class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-[0.98] text-stone-700 font-semibold transition text-sm">
+            <span>↺ 重新開始</span>
+          </button>
+        </div>
+
+        <!-- 手動模擬輸入測試區 -->
+        <details class="group rounded-xl bg-blue-50/60 border border-blue-200/70 overflow-hidden" open>
+          <summary class="cursor-pointer px-4 py-2.5 text-xs font-semibold text-blue-800 flex items-center justify-between select-none list-none">
+            <span class="flex items-center gap-1.5"><span>🧪</span> 手動模擬輸入測試區（無麥克風環境適用）</span>
+            <span class="text-blue-500 group-open:rotate-180 transition-transform">▼</span>
+          </summary>
+          <div class="px-4 pb-4 pt-1 space-y-2.5 border-t border-blue-200/50">
+            <input id="simInput" type="text" placeholder="例如輸入錯音與漏字：床前明月光一是地上霜舉頭忘明月" class="w-full px-3 py-2 rounded-lg bg-white border border-blue-200 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-blue-400/40" />
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="applySimBtn" class="text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 rounded-lg transition">模擬即時對齊</button>
+              <button type="button" id="simTimeoutBtn" class="text-xs font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200 px-3.5 py-1.5 rounded-lg transition">模擬 1 分鐘時間到</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- 老師檢視批改對照與構音備註展開區（結束後透過按鈕展開） -->
+      <div id="teacherReviewPanel" class="hidden bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-stone-100 pb-3">
+          <h3 class="text-base font-bold text-indigo-900 flex items-center gap-2">
+            <span>👩‍🏫</span> 老師批改對照與構音分析
+          </h3>
+          <span class="text-xs text-stone-500">同步套用「有注音 / 純國字」</span>
+        </div>
+
+        <!-- 構音錯誤類型標籤勾選 -->
+        <div>
+          <div class="text-xs font-semibold text-stone-600 mb-2">常見構音錯誤類型標記（可複選）：</div>
+          <div id="articulationTags" class="flex flex-wrap gap-2">
+            <!-- 由 JS 動態產生 -->
+          </div>
+        </div>
+
+        <!-- 老師備註欄 -->
+        <div>
+          <label for="teacherNoteInput" class="block text-xs font-semibold text-stone-600 mb-1.5">老師評語 / 構音觀察備註：</label>
+          <textarea id="teacherNoteInput" rows="2" placeholder="記錄學生發音特徵、需加強的聲母韻母或後續練習建議..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400/40"></textarea>
+        </div>
+
+        <!-- 原始語音辨識文字 -->
+        <div>
+          <div class="text-xs font-semibold text-stone-600 mb-1.5">學生原始語音辨識文字：</div>
+          <div id="reviewRawTranscript" class="text-xs text-stone-600 bg-stone-50 p-3 rounded-xl border border-stone-200 max-h-28 overflow-y-auto leading-relaxed break-words">
+            （無辨識紀錄）
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側欄：即時統計儀表板 + 學生錯誤發音紀錄清單 + 測驗結束摘要 -->
+    <aside class="lg:col-span-3 flex flex-col gap-5">
+
+      <!-- 即時統計儀表板（無時間顯示） -->
+      <div class="bg-white rounded-2xl border border-stone-200/80 shadow-sm p-5">
+        <h3 class="text-sm font-bold text-stone-700 mb-3 flex items-center gap-2">
+          <span>📊</span> 朗讀即時統計
+        </h3>
+
+        <!-- 正確率進度條 -->
+        <div class="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-100 mb-3">
+          <div class="flex items-baseline justify-between mb-1.5">
+            <span class="text-xs font-semibold text-emerald-900">即時正確率</span>
+            <span id="statAccuracy" class="text-2xl font-bold text-emerald-700">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-emerald-200/70 rounded-full overflow-hidden">
+            <div id="accuracyBar" class="h-full bg-emerald-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 四格數據 -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="p-3 rounded-xl bg-stone-50 border border-stone-200/70">
+            <div class="text-[11px] text-stone-500">總字數</div>
+            <div class="text-xl font-bold text-stone-800 mt-0.5"><span id="statTotal">0</span> <span class="text-xs font-normal text-stone-400">字</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/60">
+            <div class="text-[11px] text-emerald-700 font-medium">正確字數</div>
+            <div class="text-xl font-bold text-emerald-700 mt-0.5"><span id="statCorrect">0</span> <span class="text-xs font-normal text-emerald-600/70">字</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-200/60">
+            <div class="text-[11px] text-amber-800 font-medium">漏唸字數</div>
+            <div class="text-xl font-bold text-amber-700 mt-0.5"><span id="statMissed">0</span> <span class="text-xs font-normal text-amber-600/70">字</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-red-50/70 border border-red-200/70">
+            <div class="text-[11px] text-red-700 font-medium">錯誤字數</div>
+            <div class="text-xl font-bold text-red-700 mt-0.5"><span id="statWrong">0</span> <span class="text-xs font-normal text-red-600/70">字</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 測驗結束摘要卡片（結束後顯示） -->
+      <div id="summaryCard" class="hidden bg-white rounded-2xl border-2 border-emerald-300 shadow-sm p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-stone-800">📋 測驗結束摘要</h3>
+          <span id="summaryGrade" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">表現優異</span>
+        </div>
+        <p id="summaryMessage" class="text-xs text-stone-600 leading-relaxed"></p>
+        <button type="button" id="toggleRevealBtn" class="w-full py-2.5 px-3 rounded-xl text-xs font-bold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition flex items-center justify-center gap-1.5">
+          <span>👁️</span> <span id="toggleRevealLabel">老師檢視批改對照（展開課文與分析）</span>
+        </button>
+      </div>
+
+      <!-- 學生錯誤發音對照紀錄（即時與事後皆可檢視） -->
+      <div class="bg-white rounded-2xl border border-stone-200/80 shadow-sm p-4 flex flex-col max-h-[340px]">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-sm font-bold text-red-800 flex items-center gap-1.5">
+            <span>🔍</span> 錯誤發音對照紀錄
+          </h3>
+          <span id="errorListCount" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">0 筆</span>
+        </div>
+
+        <div class="overflow-y-auto flex-1 pr-1">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead class="sticky top-0 bg-stone-50 text-stone-500 border-b border-stone-200">
+              <tr>
+                <th class="py-1.5 px-2 font-semibold">位置</th>
+                <th class="py-1.5 px-2 font-semibold">應唸字</th>
+                <th class="py-1.5 px-2 font-semibold">學生發音</th>
+              </tr>
+            </thead>
+            <tbody id="errorTableBody" class="divide-y divide-stone-100">
+              <tr>
+                <td colspan="3" class="py-6 text-center text-stone-400">目前無錯誤發音紀錄</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 漏唸字清單 -->
+      <div class="bg-white rounded-2xl border border-stone-200/80 shadow-sm p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-bold text-amber-800">漏唸字清單</h3>
+          <span id="missedListCount" class="text-[11px] font-bold text-amber-700">0 字</span>
+        </div>
+        <div id="missedList" class="flex flex-wrap gap-1.5 min-h-[28px] text-xs text-stone-400 items-center">
+          目前無漏唸字
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal: 新增 / 重新命名文件夾 -->
+  <div id="folderModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 w-full max-w-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between">
+        <h3 id="folderModalTitle" class="text-base font-bold text-stone-800">新增文件夾</h3>
+        <button type="button" onclick="closeFolderModal()" class="text-stone-400 hover:text-stone-600 p-1">✕</button>
+      </div>
+      <div class="p-5">
+        <label class="block text-xs font-semibold text-stone-600 mb-1.5">文件夾名稱 *</label>
+        <input id="folderNameInput" type="text" placeholder="例如：成語故事、唐詩三百首" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+      </div>
+      <div class="px-5 py-3 bg-stone-50 border-t border-stone-100 flex justify-end gap-2">
+        <button type="button" onclick="closeFolderModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-200/70">取消</button>
+        <button type="button" id="folderModalSaveBtn" class="px-5 py-2 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: 刪除文件夾選擇（連同刪除 / 移回根目錄） -->
+  <div id="deleteFolderModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 w-full max-w-md p-5 space-y-4">
+      <h3 class="text-base font-bold text-stone-800">刪除文件夾</h3>
+      <p id="deleteFolderMsg" class="text-sm text-stone-600 leading-relaxed"></p>
+      <div class="flex flex-col sm:flex-row justify-end gap-2 pt-2">
+        <button type="button" onclick="closeDeleteFolderModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100">取消</button>
+        <button type="button" id="btnMoveAndDeleteFolder" class="px-4 py-2 rounded-xl text-sm font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200">保留文章（移回未分類）</button>
+        <button type="button" id="btnCascadeDeleteFolder" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700">連同文章刪除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: 新增 / 編輯課文（含所屬文件夾與注音標註） -->
+  <div id="passageModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between shrink-0">
+        <h3 id="passageModalTitle" class="text-base font-bold text-stone-800">新增課文</h3>
+        <button type="button" onclick="closePassageModal()" class="text-stone-400 hover:text-stone-600 p-1">✕</button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto flex-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-stone-600 mb-1">課文標題 *</label>
+            <input id="modalTitleInput" type="text" placeholder="例如：春曉" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-stone-600 mb-1">所屬文件夾</label>
+            <select id="modalFolderSelect" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40">
+              <!-- 由 JS 動態填入 -->
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-600 mb-1">課文純國字內容 *</label>
+          <textarea id="modalContentInput" rows="4" placeholder="請貼上繁體中文課文內容..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500/40"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-600 mb-1">
+            注音標註（選填，格式：<code class="bg-stone-100 px-1 rounded">字(注音)</code>，例如：<code class="bg-stone-100 px-1 rounded">床(ㄔㄨㄤˊ)前(ㄑㄧㄢˊ)</code>）
+          </label>
+          <textarea id="modalZhuyinInput" rows="3" placeholder="若留空，系統在「有注音」模式下將自動套用內建常用字注音字典，未收錄之字元則維持純國字顯示。" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/40"></textarea>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-stone-50 border-t border-stone-100 flex justify-end gap-2 shrink-0">
+        <button type="button" onclick="closePassageModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-200/70">取消</button>
+        <button type="button" id="passageModalSaveBtn" class="px-5 py-2 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700">儲存課文</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: 通用確認框 -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 w-full max-w-sm p-5 space-y-4">
+      <h3 class="text-base font-bold text-stone-800" id="confirmTitle">確認操作</h3>
+      <p class="text-sm text-stone-600" id="confirmMessage"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100">取消</button>
+        <button type="button" id="confirmOkBtn" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: JSON 匯入選項（覆蓋 / 合併） -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 w-full max-w-md p-5 space-y-4">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2"><span>📥</span> 匯入課文資料庫備份</h3>
+      <p id="importModalSummary" class="text-sm text-stone-600 leading-relaxed"></p>
+      <div class="flex flex-col sm:flex-row justify-end gap-2 pt-2">
+        <button type="button" onclick="closeImportModal()" class="px-4 py-2.5 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100">取消</button>
+        <button type="button" id="btnMergeImport" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-indigo-800 bg-indigo-100 hover:bg-indigo-200">合併至現有資料庫</button>
+        <button type="button" id="btnOverwriteImport" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700">覆蓋現有資料庫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 雲端自動同步模組（跨裝置即時同步文件夾與課文） -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInWithCustomToken, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    let cloudDb = null;
+    let cloudAuth = null;
+    let cloudUser = null;
+    let cloudDocRef = null;
+    let unsubscribeCloud = null;
+    let isApplyingRemoteUpdate = false;
+
+    function updateCloudBadge(text, state = 'loading') {
+      const badge = document.getElementById('cloudSyncBadge');
+      const dot = document.getElementById('cloudSyncDot');
+      const label = document.getElementById('cloudSyncText');
+      if (!badge || !dot || !label) return;
+      label.textContent = text;
+      if (state === 'synced') {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+      } else if (state === 'saving') {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse';
+      } else if (state === 'error') {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
+      } else {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-500 border border-stone-200';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-stone-400 animate-pulse';
+      }
+    }
+
+    async function initCloudSync() {
+      if (typeof __firebase_config === 'undefined') {
+        updateCloudBadge('單次瀏覽', 'loading');
+        return;
+      }
+
+      try {
+        updateCloudBadge('連線中', 'loading');
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        cloudAuth = getAuth(app);
+        cloudDb = getFirestore(app);
+
+        // 先完成身分驗證，再進行任何雲端讀寫
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(cloudAuth, __initial_auth_token);
+          cloudUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(cloudAuth);
+          cloudUser = cred.user;
+        }
+
+        if (!cloudUser) {
+          updateCloudBadge('未登入', 'error');
+          return;
+        }
+
+        // 公開共用資料路徑：確保電腦與 iPad 讀取同一份課文資料庫
+        cloudDocRef = doc(cloudDb, 'artifacts', appId, 'public', 'data', 'reading_database', 'main');
+
+        // 監聽雲端即時變更
+        unsubscribeCloud = onSnapshot(
+          cloudDocRef,
+          (snapshot) => {
+            if (snapshot.exists()) {
+              const data = snapshot.data();
+              if (Array.isArray(data.folders) && Array.isArray(data.passages)) {
+                isApplyingRemoteUpdate = true;
+                if (typeof window.__applyRemoteDatabase === 'function') {
+                  window.__applyRemoteDatabase({
+                    folders: data.folders,
+                    passages: data.passages
+                  });
+                }
+                isApplyingRemoteUpdate = false;
+              }
+              updateCloudBadge('雲端已同步', 'synced');
+            } else {
+              // 雲端尚無資料時，自動將預設課文寫入雲端作為初始資料庫
+              if (typeof window.__getCurrentDatabase === 'function') {
+                window.__saveDatabaseToCloud(window.__getCurrentDatabase());
+              }
+            }
+          },
+          (error) => {
+            console.error('雲端即時監聽失敗:', error);
+            updateCloudBadge('同步異常', 'error');
+          }
+        );
+      } catch (err) {
+        console.error('雲端同步初始化失敗:', err);
+        updateCloudBadge('同步異常', 'error');
+      }
+    }
+
+    // 提供給主程式呼叫的雲端寫入介面
+    window.__saveDatabaseToCloud = async function (payload) {
+      if (!cloudUser || !cloudDocRef || isApplyingRemoteUpdate) return;
+      try {
+        updateCloudBadge('同步中…', 'saving');
+        await setDoc(cloudDocRef, {
+          folders: payload.folders || [],
+          passages: payload.passages || [],
+          updatedAt: Date.now()
+        });
+        updateCloudBadge('雲端已同步', 'synced');
+      } catch (err) {
+        console.error('雲端儲存失敗:', err);
+        updateCloudBadge('儲存失敗', 'error');
+        if (typeof window.showToast === 'function') {
+          window.showToast('雲端同步失敗，請確認網路連線。', 'error');
+        }
+      }
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initCloudSync();
+    });
+  </script>
+
+  <script>
+    // =========================================================================
+    // 1. 台灣教育部標準注音字典與預設階層式資料庫
+    // =========================================================================
+    const STORAGE_KEY = 'reading_scorer_hierarchical_db_v2';
+
+    const DEFAULT_FOLDERS = [
+      { id: 'f_poems', name: '古詩選', expanded: true },
+      { id: 'f_life', name: '生活與自然', expanded: true }
+    ];
+
+    // 內建 6 篇課文皆附準確的台灣教育部標準繁體中文注音（字 -> 注音）
+    const DEFAULT_PASSAGES = [
+      {
+        id: 'p_jys',
+        folderId: 'f_poems',
+        title: '靜夜思',
+        content: '床前明月光，疑是地上霜。舉頭望明月，低頭思故鄉。',
+        zhuyinAnnotated: '床(ㄔㄨㄤˊ)前(ㄑㄧㄢˊ)明(ㄇㄧㄥˊ)月(ㄩㄝˋ)光(ㄍㄨㄤ)，疑(ㄧˊ)是(ㄕˋ)地(ㄉㄧˋ)上(ㄕㄤˋ)霜(ㄕㄨㄤ)。舉(ㄐㄩˇ)頭(ㄊㄡˊ)望(ㄨㄤˋ)明(ㄇㄧㄥˊ)月(ㄩㄝˋ)，低(ㄉㄧ)頭(ㄊㄡˊ)思(ㄙ)故(ㄍㄨˋ)鄉(ㄒㄧㄤ)。'
+      },
+      {
+        id: 'p_dgql',
+        folderId: 'f_poems',
+        title: '登鸛雀樓',
+        content: '白日依山盡，黃河入海流。欲窮千里目，更上一層樓。',
+        zhuyinAnnotated: '白(ㄅㄞˊ)日(ㄖˋ)依(ㄧ)山(ㄕㄢ)盡(ㄐㄧㄣˋ)，黃(ㄏㄨㄤˊ)河(ㄏㄜˊ)入(ㄖㄨˋ)海(ㄏㄞˇ)流(ㄌㄧㄡˊ)。欲(ㄩˋ)窮(ㄑㄩㄥˊ)千(ㄑㄧㄢ)里(ㄌㄧˇ)目(ㄇㄨˋ)，更(ㄍㄥˋ)上(ㄕㄤˋ)一(ㄧˋ)層(ㄘㄥˊ)樓(ㄌㄡˊ)。'
+      },
+      {
+        id: 'p_morning',
+        folderId: 'f_life',
+        title: '早晨的校園',
+        content: '清晨的陽光灑在操場上，微風輕輕吹過大樹的葉子，發出沙沙的聲音。同學們背著書包走進校園，彼此笑著說早安。',
+        zhuyinAnnotated: '清(ㄑㄧㄥ)晨(ㄔㄣˊ)的(ㄉㄜ˙)陽(ㄧㄤˊ)光(ㄍㄨㄤ)灑(ㄙㄚˇ)在(ㄗㄞˋ)操(ㄘㄠ)場(ㄔㄤˇ)上(ㄕㄤˋ)，微(ㄨㄟˊ)風(ㄈㄥ)輕(ㄑㄧㄥ)輕(ㄑㄧㄥ)吹(ㄔㄨㄟ)過(ㄍㄨㄛˋ)大(ㄉㄚˋ)樹(ㄕㄨˋ)的(ㄉㄜ˙)葉(ㄧㄝˋ)子(ㄗ˙)，發(ㄈㄚ)出(ㄔㄨ)沙(ㄕㄚ)沙(ㄕㄚ)的(ㄉㄜ˙)聲(ㄕㄥ)音(ㄧㄣ)。同(ㄊㄨㄥˊ)學(ㄒㄩㄝˊ)們(ㄇㄣ˙)背(ㄅㄟ)著(ㄓㄜ˙)書(ㄕㄨ)包(ㄅㄠ)走(ㄗㄡˇ)進(ㄐㄧㄣˋ)校(ㄒㄧㄠˋ)園(ㄩㄢˊ)，彼(ㄅㄧˇ)此(ㄘˇ)笑(ㄒㄧㄠˋ)著(ㄓㄜ˙)說(ㄕㄨㄛ)早(ㄗㄠˇ)安(ㄢ)。'
+      },
+      {
+        id: 'p_rain',
+        folderId: 'f_life',
+        title: '雨後的空氣',
+        content: '一場午後的雷陣雨過後，天空被洗得格外蔚藍。遠方的山披上一層薄霧，街道兩旁的草木散發清新的芬芳。',
+        zhuyinAnnotated: '一(ㄧˋ)場(ㄔㄤˇ)午(ㄨˇ)後(ㄏㄡˋ)的(ㄉㄜ˙)雷(ㄌㄟˊ)陣(ㄓㄣˋ)雨(ㄩˇ)過(ㄍㄨㄛˋ)後(ㄏㄡˋ)，天(ㄊㄧㄢ)空(ㄎㄨㄥ)被(ㄅㄟˋ)洗(ㄒㄧˇ)得(ㄉㄜˊ)格(ㄍㄜˊ)外(ㄨㄞˋ)蔚(ㄨㄟˋ)藍(ㄌㄢˊ)。遠(ㄩㄢˇ)方(ㄈㄤ)的(ㄉㄜ˙)山(ㄕㄢ)披(ㄆㄧ)上(ㄕㄤˋ)一(ㄧˋ)層(ㄘㄥˊ)薄(ㄅㄛˊ)霧(ㄨˋ)，街(ㄐㄧㄝ)道(ㄉㄠˋ)兩(ㄌㄧㄤˇ)旁(ㄆㄤˊ)的(ㄉㄜ˙)草(ㄘㄠˇ)木(ㄇㄨˋ)散(ㄙㄢˋ)發(ㄈㄚ)清(ㄑㄧㄥ)新(ㄒㄧㄣ)的(ㄉㄜ˙)芬(ㄈㄣ)芳(ㄈㄤ)。'
+      },
+      {
+        id: 'p_river',
+        folderId: 'f_life',
+        title: '小河的旅行',
+        content: '清澈的小河從山上出發，穿過綠油油的草地，和小魚打招呼，最後開心地流進寬廣的大海。',
+        zhuyinAnnotated: '清(ㄑㄧㄥ)澈(ㄔㄜˋ)的(ㄉㄜ˙)小(ㄒㄧㄠˇ)河(ㄏㄜˊ)從(ㄘㄨㄥˊ)山(ㄕㄢ)上(ㄕㄤˋ)出(ㄔㄨ)發(ㄈㄚ)，穿(ㄔㄨㄢ)過(ㄍㄨㄛˋ)綠(ㄌㄩˋ)油(ㄧㄡˊ)油(ㄧㄡˊ)的(ㄉㄜ˙)草(ㄘㄠˇ)地(ㄉㄧˋ)，和(ㄏㄢˋ)小(ㄒㄧㄠˇ)魚(ㄩˊ)打(ㄉㄚˇ)招(ㄓㄠ)呼(ㄏㄨ)，最(ㄗㄨㄟˋ)後(ㄏㄡˋ)開(ㄎㄞ)心(ㄒㄧㄣ)地(ㄉㄜ˙)流(ㄌㄧㄡˊ)進(ㄐㄧㄣˋ)寬(ㄎㄨㄢ)廣(ㄍㄨㄤˇ)的(ㄉㄜ˙)大(ㄉㄚˋ)海(ㄏㄞˇ)。'
+      },
+      {
+        id: 'p_library',
+        folderId: null, // 根目錄單篇課文
+        title: '圖書館的午後',
+        content: '週六的下午，圖書館裡安靜極了。書架上擺滿奇妙的科學百科與繪本。大家專心地翻閱書頁，享受閱讀的樂趣。',
+        zhuyinAnnotated: '週(ㄓㄡ)六(ㄌㄧㄡˋ)的(ㄉㄜ˙)下(ㄒㄧㄚˋ)午(ㄨˇ)，圖(ㄊㄨˊ)書(ㄕㄨ)館(ㄍㄨㄢˇ)裡(ㄌㄧˇ)安(ㄢ)靜(ㄐㄧㄥˋ)極(ㄐㄧˊ)了(ㄌㄜ˙)。書(ㄕㄨ)架(ㄐㄧㄚˋ)上(ㄕㄤˋ)擺(ㄅㄞˇ)滿(ㄇㄢˇ)奇(ㄑㄧˊ)妙(ㄇㄧㄠˋ)的(ㄉㄜ˙)科(ㄎㄜ)學(ㄒㄩㄝˊ)百(ㄅㄞˇ)科(ㄎㄜ)與(ㄩˇ)繪(ㄏㄨㄟˋ)本(ㄅㄣˇ)。大(ㄉㄚˋ)家(ㄐㄧㄚ)專(ㄓㄨㄢ)心(ㄒㄧㄣ)地(ㄉㄜ˙)翻(ㄈㄢ)閱(ㄩㄝˋ)書(ㄕㄨ)頁(ㄧㄝˋ)，享(ㄒㄧㄤˇ)受(ㄕㄡˋ)閱(ㄩㄝˋ)讀(ㄉㄨˊ)的(ㄉㄜ˙)樂(ㄌㄜˋ)趣(ㄑㄩˋ)。'
+      }
+    ];
+
+    // 常用字內建備援注音表（供使用者新增未標註課文時自動提示）
+    const COMMON_ZHUYIN_MAP = {
+      '的':'ㄉㄜ˙','一':'ㄧ','是':'ㄕˋ','在':'ㄗㄞˋ','不':'ㄅㄨˋ','了':'ㄌㄜ˙','有':'ㄧㄡˇ','和':'ㄏㄢˋ',
+      '人':'ㄖㄣˊ','這':'ㄓㄜˋ','中':'ㄓㄨㄥ','大':'ㄉㄚˋ','為':'ㄨㄟˋ','上':'ㄕㄤˋ','個':'ㄍㄜ˙','國':'ㄍㄨㄛˊ',
+      '我':'ㄨㄛˇ','以':'ㄧˇ','要':'ㄧㄠˋ','他':'ㄊㄚ','時':'ㄕˊ','來':'ㄌㄞˊ','用':'ㄩㄥˋ','們':'ㄇㄣ˙',
+      '生':'ㄕㄥ','到':'ㄉㄠˋ','作':'ㄗㄨㄛˋ','地':'ㄉㄧˋ','於':'ㄩˊ','出':'ㄔㄨ','就':'ㄐㄧㄡˋ','分':'ㄈㄣ',
+      '對':'ㄉㄨㄟˋ','成':'ㄔㄥˊ','會':'ㄏㄨㄟˋ','可':'ㄎㄜˇ','主':'ㄓㄨˇ','發':'ㄈㄚ','年':'ㄋㄧㄢˊ','動':'ㄉㄨㄥˋ',
+      '同':'ㄊㄨㄥˊ','工':'ㄍㄨㄥ','也':'ㄧㄝˇ','能':'ㄋㄥˊ','下':'ㄒㄧㄚˋ','過':'ㄍㄨㄛˋ','子':'ㄗ˙','說':'ㄕㄨㄛ',
+      '產':'ㄔㄢˇ','種':'ㄓㄨㄥˇ','面':'ㄇㄧㄢˋ','而':'ㄦˊ','方':'ㄈㄤ','後':'ㄏㄡˋ','多':'ㄉㄨㄛ','定':'ㄉㄧㄥˋ',
+      '好':'ㄏㄠˇ','小':'ㄒㄧㄠˇ','春':'ㄔㄨㄣ','曉':'ㄒㄧㄠˇ','眠':'ㄇㄧㄢˊ','覺':'ㄐㄩㄝˊ','處':'ㄔㄨˋ','聞':'ㄨㄣˊ',
+      '啼':'ㄊㄧˊ','鳥':'ㄋㄧㄠˇ','夜':'ㄧㄝˋ','風':'ㄈㄥ','雨':'ㄩˇ','聲':'ㄕㄥ','花':'ㄏㄨㄚ','落':'ㄌㄨㄛˋ',
+      '知':'ㄓ','日':'ㄖˋ','月':'ㄩㄝˋ','山':'ㄕㄢ','水':'ㄕㄨㄟˇ','木':'ㄇㄨˋ','天':'ㄊㄧㄢ','心':'ㄒㄧㄣ'
+    };
+
+    const SIMPLIFIED_TO_TRADITIONAL = {
+      '风':'風','发':'發','说':'說','学':'學','习':'習','这':'這','里':'裡','们':'們',
+      '开':'開','来':'來','时':'時','间':'間','对':'對','头':'頭','举':'舉','层':'層',
+      '静':'靜','乡':'鄉','过':'過','后':'後','雾':'霧','气':'氣','树':'樹','叶':'葉',
+      '声':'聲','书':'書','进':'進','园':'園','东':'東','蓝':'藍','远':'遠','两':'兩',
+      '温':'溫','轻':'輕','洒':'灑','场':'場','阳':'陽','丽':'麗','长':'長','飞':'飛',
+      '鱼':'魚','图':'圖','馆':'館','读':'讀','乐':'樂','趣':'趣','错':'錯','红':'紅'
+    };
+
+    const FILLER_WORDS = new Set(['啊', '呢', '吧', '嘛', '喔', '哦', '呃', '嗯']);
+    const ARTICULATION_TAGS = ['平翹舌混淆', '鼻音/邊音', '送氣/不送氣', '聲調錯誤', '韻母混淆', '替代音', '省略音'];
+
+    // 狀態變數
+    let db = { folders: [], passages: [] };
+    let currentPassage = null;
+    let showZhuyin = true;
+    let targetTokens = [];
+    let validTargetTokens = [];
+
+    let recognition = null;
+    let isListening = false;
+    let isSessionActive = false; // iPad 防斷線核心狀態：開始且未滿60秒/未手動停止時為 true
+    let isFinished = false;
+    let isTextHidden = false;
+    let limitTimer = null;
+    let reconnectTimer = null;
+    let reconnectCount = 0;
+    let consecutiveErrorCount = 0;
+    const MAX_CONSECUTIVE_ERRORS = 5;
+
+    let accumulatedFinalTranscript = ''; // 跨重連累積的最終辨識文字
+    let finalTranscript = '';
+    let interimTranscript = '';
+    let pendingImportData = null;
+    let lastAlignment = null;
+    let selectedTags = new Set();
+
+    let editingFolderId = null;
+    let deletingFolderId = null;
+    let editingPassageId = null;
+    let confirmCallback = null;
+
+    // DOM 快取
+    const elDbTree = document.getElementById('dbTreeContainer');
+    const elDbTotalCount = document.getElementById('dbTotalCount');
+    const elPassageFolderBadge = document.getElementById('passageFolderBadge');
+    const elPassageTitle = document.getElementById('passageTitle');
+    const elPassageMeta = document.getElementById('passageMeta');
+    const elPassageDisplay = document.getElementById('passageDisplay');
+    const elLegendBar = document.getElementById('legendBar');
+    const elHiddenNoticeCard = document.getElementById('hiddenNoticeCard');
+    const elHiddenNoticeTitle = document.getElementById('hiddenNoticeTitle');
+    const elReadingBanner = document.getElementById('readingBanner');
+    const elReconnectBadge = document.getElementById('reconnectBadge');
+
+    const elBtnZhuyin = document.getElementById('btnModeZhuyin');
+    const elBtnPlain = document.getElementById('btnModePlain');
+    const elStartBtn = document.getElementById('startBtn');
+    const elFinishEarlyBtn = document.getElementById('finishEarlyBtn');
+    const elResetBtn = document.getElementById('resetBtn');
+    const elFuzzyToggle = document.getElementById('fuzzyModeToggle');
+
+    const elStatusDot = document.getElementById('statusDot');
+    const elStatusDotPing = document.getElementById('statusDotPing');
+    const elStatusText = document.getElementById('statusText');
+
+    const elStatTotal = document.getElementById('statTotal');
+    const elStatCorrect = document.getElementById('statCorrect');
+    const elStatMissed = document.getElementById('statMissed');
+    const elStatWrong = document.getElementById('statWrong');
+    const elStatAccuracy = document.getElementById('statAccuracy');
+    const elAccuracyBar = document.getElementById('accuracyBar');
+    const elAccuracyBarTop = document.getElementById('accuracyProgressBarTop');
+
+    const elSummaryCard = document.getElementById('summaryCard');
+    const elSummaryGrade = document.getElementById('summaryGrade');
+    const elSummaryMessage = document.getElementById('summaryMessage');
+    const elToggleRevealBtn = document.getElementById('toggleRevealBtn');
+    const elToggleRevealLabel = document.getElementById('toggleRevealLabel');
+    const elTeacherReviewPanel = document.getElementById('teacherReviewPanel');
+    const elReviewRawTranscript = document.getElementById('reviewRawTranscript');
+
+    const elErrorListCount = document.getElementById('errorListCount');
+    const elErrorTableBody = document.getElementById('errorTableBody');
+    const elMissedListCount = document.getElementById('missedListCount');
+    const elMissedList = document.getElementById('missedList');
+
+    // =========================================================================
+    // 2. 資料庫讀寫（雲端即時同步 + 記憶體狀態）與階層式樹狀清單渲染
+    // =========================================================================
+    function loadDB() {
+      db = {
+        folders: DEFAULT_FOLDERS.map(f => ({ ...f })),
+        passages: DEFAULT_PASSAGES.map(p => ({ ...p }))
+      };
+    }
+
+    function saveDB() {
+      if (typeof window.__saveDatabaseToCloud === 'function') {
+        window.__saveDatabaseToCloud({
+          folders: db.folders,
+          passages: db.passages
+        });
+      }
+    }
+
+    // 接收來自其他裝置（例如電腦 -> iPad）的即時雲端更新
+    window.__getCurrentDatabase = function () {
+      return { folders: db.folders, passages: db.passages };
+    };
+
+    window.__applyRemoteDatabase = function (remoteData) {
+      db = {
+        folders: remoteData.folders.map(f => ({
+          id: f.id,
+          name: f.name,
+          expanded: f.expanded !== false
+        })),
+        passages: remoteData.passages.map(p => ({
+          id: p.id,
+          folderId: p.folderId || null,
+          title: p.title,
+          content: p.content,
+          zhuyinAnnotated: p.zhuyinAnnotated || ''
+        }))
+      };
+
+      if (currentPassage) {
+        const updatedCurrent = db.passages.find(p => p.id === currentPassage.id);
+        if (updatedCurrent) {
+          currentPassage = { ...updatedCurrent };
+        } else if (db.passages.length > 0) {
+          currentPassage = { ...db.passages[0] };
+        } else {
+          currentPassage = null;
+        }
+      } else if (db.passages.length > 0) {
+        currentPassage = { ...db.passages[0] };
+      }
+
+      renderDBTree();
+      // 若學生正在朗讀中，不強制清空畫面的辨識狀態，僅更新目錄
+      if (!isSessionActive && !isFinished) {
+        initPassageView();
+      }
+    };
+
+    function createPassageRow(p) {
+      const isSelected = currentPassage && currentPassage.id === p.id;
+      const row = document.createElement('div');
+      row.className = `group flex items-center justify-between gap-1 px-2.5 py-2 rounded-xl cursor-pointer transition text-xs ${
+        isSelected
+          ? 'bg-emerald-100 text-emerald-900 font-bold border border-emerald-200'
+          : 'hover:bg-stone-100 text-stone-700 border border-transparent'
+      }`;
+      row.onclick = () => selectPassage(p);
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'truncate flex-1 flex items-center gap-1.5';
+      titleSpan.innerHTML = `<span class="opacity-60">📄</span><span class="truncate"></span>`;
+      titleSpan.querySelector('span:last-child').textContent = p.title;
+
+      const actions = document.createElement('div');
+      actions.className = 'flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.title = '編輯課文';
+      editBtn.className = 'p-1 rounded hover:bg-white/80 text-stone-500 hover:text-blue-600';
+      editBtn.textContent = '✎';
+      editBtn.onclick = (e) => { e.stopPropagation(); openEditPassageModal(p); };
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.title = '刪除課文';
+      delBtn.className = 'p-1 rounded hover:bg-white/80 text-stone-500 hover:text-rose-600';
+      delBtn.textContent = '🗑';
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        openConfirmModal('刪除課文', `確定要刪除「${p.title}」嗎？`, () => {
+          db.passages = db.passages.filter(x => x.id !== p.id);
+          saveDB();
+          if (currentPassage && currentPassage.id === p.id) {
+            if (db.passages.length > 0) selectPassage(db.passages[0]);
+            else { currentPassage = null; initPassageView(); }
+          }
+          renderDBTree();
+          showToast('已刪除課文');
+        });
+      };
+
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(titleSpan);
+      row.appendChild(actions);
+      return row;
+    }
+
+    function renderDBTree() {
+      elDbTotalCount.textContent = db.passages.length;
+      elDbTree.innerHTML = '';
+
+      // 渲染文件夾與其中課文
+      db.folders.forEach(folder => {
+        const items = db.passages.filter(p => p.folderId === folder.id);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'rounded-xl border border-stone-200/70 bg-stone-50/50 overflow-hidden';
+
+        const header = document.createElement('div');
+        header.className = 'group flex items-center justify-between gap-1 px-2.5 py-2 cursor-pointer hover:bg-stone-100/80 transition select-none';
+        header.onclick = () => {
+          folder.expanded = !folder.expanded;
+          saveDB();
+          renderDBTree();
+        };
+
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-1.5 min-w-0 flex-1 text-xs font-bold text-stone-700';
+        left.innerHTML = `<span class="text-[10px] text-stone-400">${folder.expanded ? '▼' : '▶'}</span><span>${folder.expanded ? '📂' : '📁'}</span><span class="truncate"></span><span class="text-[10px] font-medium text-stone-400 ml-0.5">(${items.length})</span>`;
+        left.querySelector('span.truncate').textContent = folder.name;
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0';
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.title = '重新命名';
+        renameBtn.className = 'p-1 rounded hover:bg-white text-stone-500 hover:text-blue-600 text-xs';
+        renameBtn.textContent = '✎';
+        renameBtn.onclick = (e) => { e.stopPropagation(); openEditFolderModal(folder); };
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.title = '刪除文件夾';
+        delBtn.className = 'p-1 rounded hover:bg-white text-stone-500 hover:text-rose-600 text-xs';
+        delBtn.textContent = '🗑';
+        delBtn.onclick = (e) => { e.stopPropagation(); openDeleteFolderModal(folder); };
+
+        actions.appendChild(renameBtn);
+        actions.appendChild(delBtn);
+        header.appendChild(left);
+        header.appendChild(actions);
+        wrapper.appendChild(header);
+
+        if (folder.expanded) {
+          const list = document.createElement('div');
+          list.className = 'px-2 pb-2 pt-0.5 space-y-1 bg-white/60 border-t border-stone-100';
+          if (items.length === 0) {
+            list.innerHTML = '<div class="text-[11px] text-stone-400 text-center py-2">（空文件夾）</div>';
+          } else {
+            items.forEach(p => list.appendChild(createPassageRow(p)));
+          }
+          wrapper.appendChild(list);
+        }
+
+        elDbTree.appendChild(wrapper);
+      });
+
+      // 渲染根目錄（未分類）單篇課文
+      const uncategorized = db.passages.filter(p => !p.folderId || !db.folders.some(f => f.id === p.folderId));
+      if (uncategorized.length > 0) {
+        const label = document.createElement('div');
+        label.className = 'text-[11px] font-semibold text-stone-400 px-1 pt-2';
+        label.textContent = '未分類課文';
+        elDbTree.appendChild(label);
+        const list = document.createElement('div');
+        list.className = 'space-y-1';
+        uncategorized.forEach(p => list.appendChild(createPassageRow(p)));
+        elDbTree.appendChild(list);
+      }
+
+      if (db.folders.length === 0 && db.passages.length === 0) {
+        elDbTree.innerHTML = '<div class="text-xs text-stone-400 text-center py-8">目前尚無課文，請點擊上方新增。</div>';
+      }
+    }
+
+    function selectPassage(passage) {
+      stopRecognitionOnly();
+      clearTimeout(limitTimer);
+      currentPassage = { ...passage };
+      renderDBTree();
+      resetTest();
+    }
+
+    // =========================================================================
+    // 3. 台灣標準直式注音解析與排版
+    // =========================================================================
+    function isValidReadingChar(ch) {
+      return /[\u4e00-\u9fffA-Za-z0-9]/.test(ch);
+    }
+
+    function normalizeChar(ch, fuzzy) {
+      let c = ch;
+      if (fuzzy && SIMPLIFIED_TO_TRADITIONAL[c]) {
+        c = SIMPLIFIED_TO_TRADITIONAL[c];
+      }
+      return c.toLowerCase();
+    }
+
+    function parseAnnotatedTokens(content, zhuyinAnnotated) {
+      const tokens = [];
+      const annotationMap = [];
+
+      if (zhuyinAnnotated && zhuyinAnnotated.trim()) {
+        const regex = /([^\s()（）])\(([^()]+)\)/g;
+        let m;
+        while ((m = regex.exec(zhuyinAnnotated)) !== null) {
+          annotationMap.push({ char: m[1], zhuyin: m[2].trim() });
+        }
+      }
+
+      let annIdx = 0;
+      let validIdx = 0;
+      for (let i = 0; i < content.length; i++) {
+        const ch = content[i];
+        const isTarget = isValidReadingChar(ch);
+        let zhuyin = '';
+        if (isTarget) {
+          if (annIdx < annotationMap.length && annotationMap[annIdx].char === ch) {
+            zhuyin = annotationMap[annIdx].zhuyin;
+            annIdx++;
+          } else if (COMMON_ZHUYIN_MAP[ch]) {
+            zhuyin = COMMON_ZHUYIN_MAP[ch];
+          }
+          tokens.push({ char: ch, zhuyin, isTarget: true, targetIndex: validIdx++ });
+        } else {
+          tokens.push({ char: ch, zhuyin: '', isTarget: false, targetIndex: -1 });
+        }
+      }
+      return tokens;
+    }
+
+    function renderZhuyinStackHTML(zhuyin) {
+      if (!zhuyin) return '';
+      const isNeutral = zhuyin.includes('˙');
+      let tone = '';
+      let main = zhuyin.replace(/˙/g, '');
+      const toneMatch = main.match(/[ˊˇˋ]/);
+      if (toneMatch) {
+        tone = toneMatch[0];
+        main = main.replace(/[ˊˇˋ]/g, '');
+      }
+      const verticalChars = main.split('').map(c => `<span>${c}</span>`).join('');
+      const neutralHTML = isNeutral ? '<span class="zhuyin-neutral">˙</span>' : '';
+      const toneHTML = tone ? `<span class="zhuyin-tone">${tone}</span>` : '';
+      return `<span class="zhuyin-stack"><span class="zhuyin-main">${neutralHTML}${verticalChars}</span>${toneHTML}</span>`;
+    }
+
+    function createCharChipHTML(ch, zhuyin) {
+      const zhuyinHTML = showZhuyin ? renderZhuyinStackHTML(zhuyin) : '';
+      return `<span class="bopomofo-cell"><span class="hanzi-glyph">${ch}</span>${zhuyinHTML}</span>`;
+    }
+
+    function setZhuyinMode(enabled) {
+      showZhuyin = enabled;
+      if (enabled) {
+        elBtnZhuyin.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-emerald-700 shadow-sm';
+        elBtnPlain.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-stone-500 hover:text-stone-800';
+        elPassageDisplay.classList.remove('hide-zhuyin');
+      } else {
+        elBtnPlain.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-emerald-700 shadow-sm';
+        elBtnZhuyin.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-stone-500 hover:text-stone-800';
+        elPassageDisplay.classList.add('hide-zhuyin');
+      }
+      if (lastAlignment) renderStatsAndLists(lastAlignment);
+    }
+
+    function initPassageView() {
+      if (!currentPassage) {
+        elPassageTitle.textContent = '尚未選擇課文';
+        elPassageFolderBadge.textContent = '無';
+        elPassageMeta.textContent = '課文總字數：0 字';
+        elPassageDisplay.innerHTML = '<p class="text-base text-stone-400">請從左側資料庫新增或選擇一篇課文。</p>';
+        targetTokens = [];
+        validTargetTokens = [];
+        elStatTotal.textContent = '0';
+        return;
+      }
+
+      const folder = db.folders.find(f => f.id === currentPassage.folderId);
+      elPassageFolderBadge.textContent = folder ? folder.name : '未分類';
+      elPassageTitle.textContent = currentPassage.title;
+
+      targetTokens = parseAnnotatedTokens(currentPassage.content, currentPassage.zhuyinAnnotated);
+      validTargetTokens = targetTokens.filter(t => t.isTarget);
+      elPassageMeta.textContent = `課文總字數：${validTargetTokens.length} 字`;
+      elStatTotal.textContent = validTargetTokens.length;
+
+      elPassageDisplay.innerHTML = targetTokens.map(t => {
+        if (!t.isTarget) {
+          if (t.char === '\n') return '<br />';
+          return `<span class="char-punct">${t.char}</span>`;
+        }
+        return `<span id="tok-${t.targetIndex}" class="char-box state-pending"><span class="bopomofo-cell"><span class="hanzi-glyph">${t.char}</span>${renderZhuyinStackHTML(t.zhuyin)}</span></span>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 4. 動態規劃 Levenshtein 逐字對齊演算法
+    // =========================================================================
+    function alignTranscriptWithTarget(targetArr, spokenStr, fuzzy) {
+      const spokenChars = [];
+      for (const ch of spokenStr) {
+        if (!isValidReadingChar(ch)) continue;
+        if (fuzzy && FILLER_WORDS.has(ch)) continue;
+        spokenChars.push(ch);
+      }
+
+      const n = targetArr.length;
+      const m = spokenChars.length;
+
+      // 尚未有任何語音輸入時，全部為 pending
+      if (m === 0) {
+        return {
+          states: targetArr.map(() => ({ status: 'pending', spoken: '' })),
+          correctCount: 0,
+          missedCount: 0,
+          wrongCount: 0,
+          errors: [],
+          missed: []
+        };
+      }
+
+      // DP 矩陣 (Levenshtein edit distance)
+      const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+      for (let i = 0; i <= n; i++) dp[i][0] = i;
+      for (let j = 0; j <= m; j++) dp[0][j] = j;
+
+      for (let i = 1; i <= n; i++) {
+        const tc = normalizeChar(targetArr[i - 1].char, fuzzy);
+        for (let j = 1; j <= m; j++) {
+          const sc = normalizeChar(spokenChars[j - 1], fuzzy);
+          const cost = tc === sc ? 0 : 1;
+          dp[i][j] = Math.min(
+            dp[i - 1][j - 1] + cost, // match or substitute
+            dp[i - 1][j] + 1,        // deletion (漏唸)
+            dp[i][j - 1] + 1         // insertion (多唸)
+          );
+        }
+      }
+
+      // 回溯取得最後對應到目標字的位置（避免未唸到的後半段全被算成漏唸）
+      let bestI = n;
+      if (!isFinished) {
+        let minVal = dp[0][m];
+        bestI = 0;
+        for (let i = 1; i <= n; i++) {
+          if (dp[i][m] <= minVal) {
+            minVal = dp[i][m];
+            bestI = i;
+          }
+        }
+      }
+
+      const states = targetArr.map(() => ({ status: 'pending', spoken: '' }));
+      let i = bestI;
+      let j = m;
+
+      while (i > 0 || j > 0) {
+        if (i > 0 && j > 0) {
+          const tc = normalizeChar(targetArr[i - 1].char, fuzzy);
+          const sc = normalizeChar(spokenChars[j - 1], fuzzy);
+          const cost = tc === sc ? 0 : 1;
+          if (dp[i][j] === dp[i - 1][j - 1] + cost) {
+            states[i - 1] = {
+              status: cost === 0 ? 'correct' : 'wrong',
+              spoken: spokenChars[j - 1]
+            };
+            i--; j--;
+            continue;
+          }
+        }
+        if (i > 0 && dp[i][j] === dp[i - 1][j] + 1) {
+          states[i - 1] = { status: 'missed', spoken: '' };
+          i--;
+        } else if (j > 0) {
+          j--; // 多唸字忽略
+        }
+      }
+
+      let correctCount = 0;
+      let missedCount = 0;
+      let wrongCount = 0;
+      const errors = [];
+      const missed = [];
+
+      states.forEach((st, idx) => {
+        const tok = targetArr[idx];
+        if (st.status === 'correct') correctCount++;
+        else if (st.status === 'wrong') {
+          wrongCount++;
+          errors.push({ index: idx + 1, expected: tok.char, zhuyin: tok.zhuyin, spoken: st.spoken });
+        } else if (st.status === 'missed') {
+          missedCount++;
+          missed.push({ index: idx + 1, expected: tok.char, zhuyin: tok.zhuyin });
+        }
+      });
+
+      return { states, correctCount, missedCount, wrongCount, errors, missed };
+    }
+
+    function updateAlignmentAndUI() {
+      const combined = (finalTranscript + interimTranscript).trim();
+      const fuzzy = elFuzzyToggle.checked;
+      lastAlignment = alignTranscriptWithTarget(validTargetTokens, combined, fuzzy);
+
+      // 更新課文字塊顏色
+      lastAlignment.states.forEach((st, idx) => {
+        const el = document.getElementById(`tok-${idx}`);
+        if (!el) return;
+        el.className = `char-box state-${st.status}`;
+      });
+
+      renderStatsAndLists(lastAlignment);
+      if (elReviewRawTranscript) {
+        elReviewRawTranscript.textContent = combined || '（無辨識紀錄）';
+      }
+    }
+
+    function renderStatsAndLists(alignment) {
+      const total = validTargetTokens.length;
+      const accuracy = total > 0 ? Math.round((alignment.correctCount / total) * 100) : 0;
+
+      elStatTotal.textContent = total;
+      elStatCorrect.textContent = alignment.correctCount;
+      elStatMissed.textContent = alignment.missedCount;
+      elStatWrong.textContent = alignment.wrongCount;
+      elStatAccuracy.textContent = `${accuracy}%`;
+      elAccuracyBar.style.width = `${accuracy}%`;
+      elAccuracyBarTop.style.width = `${accuracy}%`;
+
+      // 錯誤發音對照紀錄表
+      elErrorListCount.textContent = `${alignment.errors.length} 筆`;
+      if (alignment.errors.length === 0) {
+        elErrorTableBody.innerHTML = '<tr><td colspan="3" class="py-6 text-center text-stone-400">目前無錯誤發音紀錄</td></tr>';
+      } else {
+        elErrorTableBody.innerHTML = alignment.errors.map(err => `
+          <tr class="hover:bg-red-50/40">
+            <td class="py-1.5 px-2 text-stone-500 font-mono">#${err.index}</td>
+            <td class="py-1.5 px-2 font-bold text-stone-800 text-base">${createCharChipHTML(err.expected, err.zhuyin)}</td>
+            <td class="py-1.5 px-2 font-bold text-red-700 text-base">${err.spoken}</td>
+          </tr>
+        `).join('');
+      }
+
+      // 漏唸字清單
+      elMissedListCount.textContent = `${alignment.missed.length} 字`;
+      if (alignment.missed.length === 0) {
+        elMissedList.innerHTML = '目前無漏唸字';
+      } else {
+        elMissedList.innerHTML = alignment.missed.map(m =>
+          `<span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold text-sm">${createCharChipHTML(m.expected, m.zhuyin)}</span>`
+        ).join('');
+      }
+    }
+
+    // =========================================================================
+    // 5. 測驗結束、隱藏課文、老師批改標籤與狀態控制
+    // =========================================================================
+    function setPassageHidden(hidden) {
+      isTextHidden = hidden;
+      if (hidden) {
+        elPassageDisplay.classList.add('hidden');
+        elLegendBar.classList.add('hidden');
+        elHiddenNoticeCard.classList.remove('hidden');
+        elTeacherReviewPanel.classList.add('hidden');
+        elToggleRevealLabel.textContent = '老師檢視批改對照（展開課文與分析）';
+      } else {
+        elPassageDisplay.classList.remove('hidden');
+        elLegendBar.classList.remove('hidden');
+        elHiddenNoticeCard.classList.add('hidden');
+        if (isFinished) elTeacherReviewPanel.classList.remove('hidden');
+        elToggleRevealLabel.textContent = '重新隱藏課文';
+      }
+    }
+
+    function finishTest(reasonTitle) {
+      if (isFinished) return;
+      isFinished = true;
+      stopRecognitionOnly();
+      clearTimeout(limitTimer);
+
+      elReadingBanner.classList.add('hidden');
+      elStartBtn.disabled = false;
+      elStartBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      elFinishEarlyBtn.disabled = true;
+
+      elStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500';
+      elStatusDotPing.classList.add('hidden');
+      elStatusText.textContent = '測驗已結束';
+
+      updateAlignmentAndUI();
+
+      elHiddenNoticeTitle.textContent = reasonTitle || '時間到！測驗結束，課文已自動隱藏';
+      setPassageHidden(true);
+
+      const total = validTargetTokens.length;
+      const correct = lastAlignment ? lastAlignment.correctCount : 0;
+      const acc = total > 0 ? Math.round((correct / total) * 100) : 0;
+      const gradeText = acc >= 90 ? '表現優異' : acc >= 75 ? '表現良好' : acc >= 60 ? '尚可，建議加強' : '需要再練習';
+
+      elSummaryGrade.textContent = gradeText;
+      elSummaryGrade.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${
+        acc >= 90 ? 'bg-emerald-100 text-emerald-800' :
+        acc >= 75 ? 'bg-blue-100 text-blue-800' :
+        acc >= 60 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+      }`;
+      elSummaryMessage.textContent = `本次共唸對 ${correct} / ${total} 字（正確率 ${acc}%），漏唸 ${lastAlignment.missedCount} 字，錯誤發音 ${lastAlignment.wrongCount} 字。`;
+      elSummaryCard.classList.remove('hidden');
+    }
+
+    function resetTest() {
+      stopRecognitionOnly();
+      clearTimeout(limitTimer);
+      isFinished = false;
+      accumulatedFinalTranscript = '';
+      finalTranscript = '';
+      interimTranscript = '';
+      reconnectCount = 0;
+      consecutiveErrorCount = 0;
+      selectedTags.clear();
+      renderArticulationTags();
+
+      elReadingBanner.classList.add('hidden');
+      elSummaryCard.classList.add('hidden');
+      elTeacherReviewPanel.classList.add('hidden');
+      elStartBtn.disabled = false;
+      elStartBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      elFinishEarlyBtn.disabled = true;
+
+      elStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-stone-400';
+      elStatusDotPing.classList.add('hidden');
+      elStatusText.textContent = '準備就緒';
+
+      initPassageView();
+      setPassageHidden(false);
+      updateAlignmentAndUI();
+    }
+
+    function renderArticulationTags() {
+      const container = document.getElementById('articulationTags');
+      if (!container) return;
+      container.innerHTML = '';
+      ARTICULATION_TAGS.forEach(tag => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = selectedTags.has(tag);
+        btn.className = `text-xs font-medium px-2.5 py-1 rounded-full border transition ${
+          active
+            ? 'bg-indigo-600 text-white border-indigo-600'
+            : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-indigo-50'
+        }`;
+        btn.textContent = tag;
+        btn.onclick = () => {
+          if (selectedTags.has(tag)) selectedTags.delete(tag);
+          else selectedTags.add(tag);
+          renderArticulationTags();
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // 6. Web Speech API、iPad Safari 防斷線自動重連與 60 秒背景計時器
+    // =========================================================================
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colorClass = type === 'success'
+        ? 'bg-emerald-600 text-white'
+        : type === 'warning'
+          ? 'bg-amber-600 text-white'
+          : 'bg-rose-600 text-white';
+      el.className = `px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${colorClass}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function updateReconnectBadge(text, state = 'ok') {
+      if (!elReconnectBadge) return;
+      elReconnectBadge.textContent = text;
+      if (state === 'ok') {
+        elReconnectBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/80 text-emerald-700 border border-emerald-200';
+      } else if (state === 'warn') {
+        elReconnectBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300';
+      } else {
+        elReconnectBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300';
+      }
+    }
+
+    function showAlert(msg) {
+      document.getElementById('alertBannerText').textContent = msg;
+      document.getElementById('alertBanner').classList.remove('hidden');
+    }
+    function hideAlert() {
+      document.getElementById('alertBanner').classList.add('hidden');
+    }
+
+    function stopRecognitionOnly() {
+      isSessionActive = false;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      if (recognition) {
+        isListening = false;
+        try { recognition.onend = null; recognition.stop(); } catch (e) {}
+      }
+      isListening = false;
+    }
+
+    function initSpeechRecognition() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showAlert('您的瀏覽器不支援 Web Speech API 語音辨識功能。建議使用最新版 Chrome / Edge / Safari，或直接使用下方的「手動模擬輸入測試區」。');
+        return null;
+      }
+      const rec = new SR();
+      rec.lang = 'zh-TW';
+      rec.continuous = true;
+      rec.interimResults = true;
+
+      let sessionFinal = '';
+
+      rec.onresult = (event) => {
+        consecutiveErrorCount = 0; // 成功收到辨識結果即重置錯誤計數
+        let interim = '';
+        let currentFinal = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) currentFinal += t;
+          else interim += t;
+        }
+        sessionFinal = currentFinal;
+        finalTranscript = accumulatedFinalTranscript + sessionFinal;
+        interimTranscript = interim;
+        updateAlignmentAndUI();
+      };
+
+      rec.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          isSessionActive = false;
+          showAlert('麥克風權限被拒絕，請在 iPad「設定 → Safari → 麥克風」或網址列允許權限後再重試。');
+          resetTest();
+          return;
+        }
+        if (event.error === 'no-speech') {
+          // 靜默停頓不視為致命錯誤，等待自動重連
+          return;
+        }
+        if (event.error === 'network') {
+          consecutiveErrorCount++;
+          updateReconnectBadge('網路不穩，嘗試重連中…', 'warn');
+          if (consecutiveErrorCount >= MAX_CONSECUTIVE_ERRORS) {
+            isSessionActive = false;
+            showAlert('語音辨識網路連續異常，已停止自動重連。請確認網路連線後再試。');
+            updateReconnectBadge('連線中斷', 'err');
+          }
+        }
+      };
+
+      rec.onend = () => {
+        // 將本次連線已確認的文字累加保存，避免 Safari 重啟時清空
+        if (sessionFinal) {
+          accumulatedFinalTranscript += sessionFinal;
+          sessionFinal = '';
+        }
+        finalTranscript = accumulatedFinalTranscript;
+        interimTranscript = '';
+
+        if (isSessionActive && !isFinished && consecutiveErrorCount < MAX_CONSECUTIVE_ERRORS) {
+          const delay = Math.min(200 * Math.pow(1.4, consecutiveErrorCount), 2000);
+          clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            if (!isSessionActive || isFinished) return;
+            reconnectCount++;
+            updateReconnectBadge(`偵測到停頓，已自動恢復收音 (${reconnectCount})`, 'warn');
+            recognition = initSpeechRecognition();
+            if (recognition) {
+              try {
+                isListening = true;
+                recognition.start();
+              } catch (e) {}
+            }
+          }, delay);
+        }
+      };
+      return rec;
+    }
+
+    function startTest() {
+      hideAlert();
+      accumulatedFinalTranscript = '';
+      finalTranscript = '';
+      interimTranscript = '';
+      reconnectCount = 0;
+      consecutiveErrorCount = 0;
+      isFinished = false;
+      isSessionActive = true;
+
+      recognition = initSpeechRecognition();
+      if (!recognition) {
+        isSessionActive = false;
+        return;
+      }
+
+      elSummaryCard.classList.add('hidden');
+      elTeacherReviewPanel.classList.add('hidden');
+      setPassageHidden(false);
+      updateAlignmentAndUI();
+      updateReconnectBadge('連線穩定', 'ok');
+
+      try {
+        isListening = true;
+        recognition.start();
+      } catch (e) {}
+
+      elReadingBanner.classList.remove('hidden');
+      elStartBtn.disabled = true;
+      elStartBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      elFinishEarlyBtn.disabled = false;
+
+      elStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500';
+      elStatusDotPing.classList.remove('hidden');
+      elStatusText.textContent = '朗讀進行中';
+
+      // 背景 60 秒計時（不顯示倒數）
+      clearTimeout(limitTimer);
+      limitTimer = setTimeout(() => {
+        finishTest('時間到！測驗結束，課文已自動隱藏');
+      }, 60 * 1000);
+    }
+
+    // =========================================================================
+    // 7. 彈窗控制 (新增/編輯/刪除文件夾、課文、通用確認框)
+    // =========================================================================
+    function openAddFolderModal() {
+      editingFolderId = null;
+      document.getElementById('folderModalTitle').textContent = '新增文件夾';
+      document.getElementById('folderNameInput').value = '';
+      document.getElementById('folderModal').classList.remove('hidden');
+      document.getElementById('folderNameInput').focus();
+    }
+
+    function openEditFolderModal(folder) {
+      editingFolderId = folder.id;
+      document.getElementById('folderModalTitle').textContent = '重新命名文件夾';
+      document.getElementById('folderNameInput').value = folder.name;
+      document.getElementById('folderModal').classList.remove('hidden');
+      document.getElementById('folderNameInput').focus();
+    }
+
+    function closeFolderModal() {
+      document.getElementById('folderModal').classList.add('hidden');
+      editingFolderId = null;
+    }
+
+    document.getElementById('folderModalSaveBtn').addEventListener('click', () => {
+      const name = document.getElementById('folderNameInput').value.trim();
+      if (!name) { showToast('請輸入文件夾名稱', 'warning'); return; }
+      if (editingFolderId) {
+        const f = db.folders.find(x => x.id === editingFolderId);
+        if (f) f.name = name;
+        showToast('已更新文件夾名稱');
+      } else {
+        db.folders.push({ id: `f_${Date.now()}`, name, expanded: true });
+        showToast('已新增文件夾');
+      }
+      saveDB();
+      renderDBTree();
+      initPassageView();
+      closeFolderModal();
+    });
+
+    function openDeleteFolderModal(folder) {
+      deletingFolderId = folder.id;
+      const count = db.passages.filter(p => p.folderId === folder.id).length;
+      document.getElementById('deleteFolderMsg').textContent =
+        count > 0
+          ? `文件夾「${folder.name}」內有 ${count} 篇課文。請問要保留文章（移回未分類），還是連同文章一併刪除？`
+          : `確定要刪除空文件夾「${folder.name}」嗎？`;
+      document.getElementById('deleteFolderModal').classList.remove('hidden');
+    }
+
+    function closeDeleteFolderModal() {
+      document.getElementById('deleteFolderModal').classList.add('hidden');
+      deletingFolderId = null;
+    }
+
+    document.getElementById('btnMoveAndDeleteFolder').addEventListener('click', () => {
+      if (!deletingFolderId) return;
+      db.passages.forEach(p => { if (p.folderId === deletingFolderId) p.folderId = null; });
+      db.folders = db.folders.filter(f => f.id !== deletingFolderId);
+      saveDB();
+      renderDBTree();
+      initPassageView();
+      closeDeleteFolderModal();
+      showToast('已刪除文件夾，文章已移回未分類');
+    });
+
+    document.getElementById('btnCascadeDeleteFolder').addEventListener('click', () => {
+      if (!deletingFolderId) return;
+      db.passages = db.passages.filter(p => p.folderId !== deletingFolderId);
+      db.folders = db.folders.filter(f => f.id !== deletingFolderId);
+      saveDB();
+      if (currentPassage && currentPassage.folderId === deletingFolderId) {
+        currentPassage = db.passages.length > 0 ? { ...db.passages[0] } : null;
+        initPassageView();
+      }
+      renderDBTree();
+      closeDeleteFolderModal();
+      showToast('已連同文章刪除文件夾');
+    });
+
+    function populateFolderSelect(selectedId) {
+      const sel = document.getElementById('modalFolderSelect');
+      sel.innerHTML = '<option value="">（未分類／根目錄）</option>';
+      db.folders.forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = f.name;
+        if (f.id === selectedId) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+
+    function openAddPassageModal() {
+      editingPassageId = null;
+      document.getElementById('passageModalTitle').textContent = '新增課文';
+      document.getElementById('modalTitleInput').value = '';
+      document.getElementById('modalContentInput').value = '';
+      document.getElementById('modalZhuyinInput').value = '';
+      populateFolderSelect(currentPassage ? currentPassage.folderId : '');
+      document.getElementById('passageModal').classList.remove('hidden');
+    }
+
+    function openEditPassageModal(passage) {
+      editingPassageId = passage.id;
+      document.getElementById('passageModalTitle').textContent = '編輯課文';
+      document.getElementById('modalTitleInput').value = passage.title;
+      document.getElementById('modalContentInput').value = passage.content;
+      document.getElementById('modalZhuyinInput').value = passage.zhuyinAnnotated || '';
+      populateFolderSelect(passage.folderId || '');
+      document.getElementById('passageModal').classList.remove('hidden');
+    }
+
+    function closePassageModal() {
+      document.getElementById('passageModal').classList.add('hidden');
+      editingPassageId = null;
+    }
+
+    document.getElementById('passageModalSaveBtn').addEventListener('click', () => {
+      const title = document.getElementById('modalTitleInput').value.trim();
+      const content = document.getElementById('modalContentInput').value.trim();
+      const folderId = document.getElementById('modalFolderSelect').value || null;
+      const zhuyinAnnotated = document.getElementById('modalZhuyinInput').value.trim();
+
+      if (!title || !content) {
+        showToast('請填寫課文標題與內容', 'warning');
+        return;
+      }
+
+      if (editingPassageId) {
+        const idx = db.passages.findIndex(p => p.id === editingPassageId);
+        if (idx !== -1) {
+          db.passages[idx] = { ...db.passages[idx], title, content, folderId, zhuyinAnnotated };
+          if (currentPassage && currentPassage.id === editingPassageId) {
+            currentPassage = { ...db.passages[idx] };
+          }
+        }
+        showToast('已更新課文');
+      } else {
+        const newP = { id: `p_${Date.now()}`, folderId, title, content, zhuyinAnnotated };
+        db.passages.push(newP);
+        currentPassage = { ...newP };
+        showToast('已新增課文');
+      }
+
+      saveDB();
+      renderDBTree();
+      initPassageView();
+      closePassageModal();
+    });
+
+    function openConfirmModal(title, message, callback) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      confirmCallback = callback;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    document.getElementById('confirmOkBtn').addEventListener('click', () => {
+      if (typeof confirmCallback === 'function') confirmCallback();
+      closeConfirmModal();
+    });
+
+    // =========================================================================
+    // 7.5 JSON 備份匯出與匯入（覆蓋 / 合併）
+    // =========================================================================
+    function exportDatabaseJSON() {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const payload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        folders: db.folders,
+        passages: db.passages
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `reading-db-backup-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`已匯出備份檔：reading-db-backup-${dateStr}.json`);
+    }
+
+    function validateImportedDB(data) {
+      if (!data || typeof data !== 'object') return false;
+      if (!Array.isArray(data.folders) || !Array.isArray(data.passages)) return false;
+      const foldersValid = data.folders.every(f => f && typeof f.id === 'string' && typeof f.name === 'string');
+      const passagesValid = data.passages.every(p => p && typeof p.id === 'string' && typeof p.title === 'string' && typeof p.content === 'string');
+      return foldersValid && passagesValid;
+    }
+
+    function closeImportModal() {
+      document.getElementById('importModal').classList.add('hidden');
+      pendingImportData = null;
+    }
+
+    function handleImportFile(event) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!validateImportedDB(parsed)) {
+            showToast('匯入失敗：JSON 格式不符合資料庫結構。', 'error');
+            return;
+          }
+          pendingImportData = parsed;
+          document.getElementById('importModalSummary').textContent =
+            `讀取成功！備份檔包含 ${parsed.folders.length} 個文件夾與 ${parsed.passages.length} 篇課文。請選擇要「覆蓋現有資料庫」或「合併至現有資料庫」。`;
+          document.getElementById('importModal').classList.remove('hidden');
+        } catch (err) {
+          showToast('匯入失敗：無法解析 JSON 檔案，可能已損壞。', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // =========================================================================
+    // 8. 綁定事件與啟動
+    // =========================================================================
+    document.getElementById('exportDbBtn').addEventListener('click', exportDatabaseJSON);
+    document.getElementById('importDbBtn').addEventListener('click', () => {
+      document.getElementById('importFileInput').click();
+    });
+    document.getElementById('importFileInput').addEventListener('change', handleImportFile);
+
+    document.getElementById('btnOverwriteImport').addEventListener('click', () => {
+      if (!pendingImportData) return;
+      db = {
+        folders: pendingImportData.folders.map(f => ({ id: f.id, name: f.name, expanded: f.expanded !== false })),
+        passages: pendingImportData.passages.map(p => ({
+          id: p.id,
+          folderId: p.folderId || null,
+          title: p.title,
+          content: p.content,
+          zhuyinAnnotated: p.zhuyinAnnotated || ''
+        }))
+      };
+      saveDB();
+      if (db.passages.length > 0) selectPassage(db.passages[0]);
+      else renderDBTree();
+      closeImportModal();
+      showToast('已覆蓋現有課文資料庫！');
+    });
+
+    document.getElementById('btnMergeImport').addEventListener('click', () => {
+      if (!pendingImportData) return;
+      const folderIdMap = new Map();
+      let addedFolders = 0;
+      let addedPassages = 0;
+
+      pendingImportData.folders.forEach(f => {
+        const sameName = db.folders.find(existing => existing.name === f.name);
+        if (sameName) {
+          folderIdMap.set(f.id, sameName.id);
+        } else {
+          const newId = db.folders.some(e => e.id === f.id) ? `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : f.id;
+          folderIdMap.set(f.id, newId);
+          db.folders.push({ id: newId, name: f.name, expanded: f.expanded !== false });
+          addedFolders++;
+        }
+      });
+
+      pendingImportData.passages.forEach(p => {
+        const isDuplicate = db.passages.some(e => e.title === p.title && e.content === p.content);
+        if (isDuplicate) return;
+        const mappedFolderId = p.folderId ? (folderIdMap.get(p.folderId) || null) : null;
+        const newId = db.passages.some(e => e.id === p.id) ? `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : p.id;
+        db.passages.push({
+          id: newId,
+          folderId: mappedFolderId,
+          title: p.title,
+          content: p.content,
+          zhuyinAnnotated: p.zhuyinAnnotated || ''
+        });
+        addedPassages++;
+      });
+
+      saveDB();
+      renderDBTree();
+      closeImportModal();
+      showToast(`合併完成！新增 ${addedFolders} 個文件夾與 ${addedPassages} 篇課文。`);
+    });
+
+    document.getElementById('openAddFolderBtn').addEventListener('click', openAddFolderModal);
+    document.getElementById('openAddPassageBtn').addEventListener('click', openAddPassageModal);
+    document.getElementById('resetDbBtn').addEventListener('click', () => {
+      openConfirmModal('重設預設資料庫', '確定要還原為預設的文件夾與 6 篇課文嗎？您自訂的資料將被覆蓋。', () => {
+        db = {
+          folders: DEFAULT_FOLDERS.map(f => ({ ...f })),
+          passages: DEFAULT_PASSAGES.map(p => ({ ...p }))
+        };
+        saveDB();
+        selectPassage(db.passages[0]);
+      });
+    });
+
+    elBtnZhuyin.addEventListener('click', () => setZhuyinMode(true));
+    elBtnPlain.addEventListener('click', () => setZhuyinMode(false));
+
+    elStartBtn.addEventListener('click', startTest);
+    elFinishEarlyBtn.addEventListener('click', () => finishTest('已提前結束測驗，課文已自動隱藏'));
+    elResetBtn.addEventListener('click', resetTest);
+    elFuzzyToggle.addEventListener('change', updateAlignmentAndUI);
+    elToggleRevealBtn.addEventListener('click', () => setPassageHidden(!isTextHidden));
+
+    document.getElementById('applySimBtn').addEventListener('click', () => {
+      finalTranscript = document.getElementById('simInput').value.trim();
+      interimTranscript = '';
+      updateAlignmentAndUI();
+    });
+    document.getElementById('simTimeoutBtn').addEventListener('click', () => {
+      const txt = document.getElementById('simInput').value.trim();
+      if (txt) { finalTranscript = txt; interimTranscript = ''; }
+      finishTest('時間到！測驗結束，課文已自動隱藏');
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadDB();
+      renderArticulationTags();
+      setZhuyinMode(true);
+      currentPassage = { ...db.passages[0] };
+      renderDBTree();
+      initPassageView();
+    });
+  </script>
+</body>
+</html>
