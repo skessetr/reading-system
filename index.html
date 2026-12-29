@@ -307,17 +307,32 @@
       <!-- 朗讀控制按鈕列 -->
       <div class="bg-white rounded-2xl border border-stone-200/80 shadow-sm p-4 sm:p-5 flex flex-col gap-4">
         <!-- 朗讀中提示（嚴格不顯示任何倒數或經過時間） -->
-        <div id="readingBanner" class="hidden flex flex-wrap items-center justify-between gap-2 py-2.5 px-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold">
-          <div class="flex items-center gap-2.5">
-            <span class="relative flex h-3 w-3">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+        <div id="readingBanner" class="hidden flex flex-col gap-2.5 py-3 px-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="relative flex h-3 w-3">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+              </span>
+              <span>朗讀進行中，請專心唸讀…</span>
+            </div>
+            <span id="reconnectBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/80 text-emerald-700 border border-emerald-200">
+              連線穩定
             </span>
-            <span>朗讀進行中，請專心唸讀…</span>
           </div>
-          <span id="reconnectBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/80 text-emerald-700 border border-emerald-200">
-            連線穩定
-          </span>
+          <!-- 即時麥克風音量跳動條 -->
+          <div class="flex items-center gap-2.5 text-xs font-medium text-stone-600 bg-white/75 px-3 py-1.5 rounded-lg border border-rose-100">
+            <span id="micVolumeLabel" class="shrink-0">🎤 音量偵測：</span>
+            <div class="flex-1 h-2.5 bg-stone-200 rounded-full overflow-hidden">
+              <div id="micVolumeBar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 rounded-full transition-all duration-75" style="width: 0%"></div>
+            </div>
+            <span id="micVolumeText" class="w-16 text-right text-[11px] text-stone-500 shrink-0">等待聲音</span>
+          </div>
+          <!-- 即時收音文字預覽 -->
+          <div class="text-xs font-normal text-stone-700 bg-white/90 px-3 py-2 rounded-lg border border-rose-100 min-h-[2.25rem] break-words">
+            <span class="font-semibold text-rose-700 mr-1">即時辨識：</span>
+            <span id="liveTranscriptPreview" class="text-stone-500">尚未收到語音文字…</span>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
@@ -888,6 +903,9 @@
     const elStatusText = document.getElementById('statusText');
     const elReadingBanner = document.getElementById('readingBanner');
     const elReconnectBadge = document.getElementById('reconnectBadge');
+    const elMicVolumeBar = document.getElementById('micVolumeBar');
+    const elMicVolumeText = document.getElementById('micVolumeText');
+    const elLiveTranscriptPreview = document.getElementById('liveTranscriptPreview');
     const elStartBtn = document.getElementById('startBtn');
     const elFinishEarlyBtn = document.getElementById('finishEarlyBtn');
     const elResetBtn = document.getElementById('resetBtn');
@@ -932,6 +950,14 @@
     let pendingImportData = null;
     let lastAlignment = null;
     let selectedTags = new Set();
+
+    // iPad / iOS 偵測與麥克風音量監測狀態
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    let micStream = null;
+    let audioCtx = null;
+    let analyserNode = null;
+    let volumeAnimId = null;
 
     let editingFolderId = null;
     let deletingFolderId = null;
@@ -1408,40 +1434,14 @@
       if (elReviewRawTranscript) {
         elReviewRawTranscript.textContent = combined || '（無辨識紀錄）';
       }
-    }
-
-    function renderStatsAndLists(alignment) {
-      const total = validTargetTokens.length;
-      const accuracy = total > 0 ? Math.round((alignment.correctCount / total) * 100) : 0;
-
-      elStatTotal.textContent = total;
-      elStatCorrect.textContent = alignment.correctCount;
-      elStatMissed.textContent = alignment.missedCount;
-      elStatWrong.textContent = alignment.wrongCount;
-      elStatAccuracy.textContent = `${accuracy}%`;
-      elAccuracyBar.style.width = `${accuracy}%`;
-      elAccuracyBarTop.style.width = `${accuracy}%`;
-
-      elErrorListCount.textContent = `${alignment.errors.length} 筆`;
-      if (alignment.errors.length === 0) {
-        elErrorTableBody.innerHTML = '<tr><td colspan="3" class="py-6 text-center text-stone-400">目前無錯誤發音紀錄</td></tr>';
-      } else {
-        elErrorTableBody.innerHTML = alignment.errors.map(err => `
-          <tr class="hover:bg-red-50/40">
-            <td class="py-1.5 px-2 text-stone-500 font-mono">#${err.index}</td>
-            <td class="py-1.5 px-2 font-bold text-stone-800 text-base">${createCharChipHTML(err.expected, err.zhuyin)}</td>
-            <td class="py-1.5 px-2 font-bold text-red-700 text-base">${err.spoken}</td>
-          </tr>
-        `).join('');
-      }
-
-      elMissedListCount.textContent = `${alignment.missed.length} 字`;
-      if (alignment.missed.length === 0) {
-        elMissedList.innerHTML = '目前無漏唸字';
-      } else {
-        elMissedList.innerHTML = alignment.missed.map(m =>
-          `<span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold text-sm">${createCharChipHTML(m.expected, m.zhuyin)}</span>`
-        ).join('');
+      if (elLiveTranscriptPreview) {
+        if (combined) {
+          elLiveTranscriptPreview.textContent = combined.length > 60 ? '…' + combined.slice(-60) : combined;
+          elLiveTranscriptPreview.className = 'text-stone-800';
+        } else {
+          elLiveTranscriptPreview.textContent = '尚未收到語音文字…';
+          elLiveTranscriptPreview.className = 'text-stone-400';
+        }
       }
     }
 
@@ -1595,11 +1595,69 @@
       isSessionActive = false;
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
+      stopMicMonitor();
       if (recognition) {
         isListening = false;
         try { recognition.onend = null; recognition.stop(); } catch (e) {}
       }
       isListening = false;
+    }
+
+    async function startMicMonitor() {
+      stopMicMonitor();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (elMicVolumeText) elMicVolumeText.textContent = '不支援';
+        return;
+      }
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyserNode = audioCtx.createAnalyser();
+        analyserNode.fftSize = 256;
+        source.connect(analyserNode);
+
+        const dataArray = new Uint8Array(analyserNode.frequencyBinCount);
+        const updateVolume = () => {
+          if (!analyserNode || !isSessionActive) return;
+          analyserNode.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+          const avg = sum / dataArray.length;
+          const pct = Math.min(100, Math.round((avg / 60) * 100));
+          if (elMicVolumeBar) elMicVolumeBar.style.width = `${pct}%`;
+          if (elMicVolumeText) {
+            elMicVolumeText.textContent = pct > 8 ? `收音中 ${pct}%` : '等待聲音';
+          }
+          volumeAnimId = requestAnimationFrame(updateVolume);
+        };
+        updateVolume();
+      } catch (err) {
+        console.warn('無法啟動麥克風音量偵測:', err);
+        if (elMicVolumeText) elMicVolumeText.textContent = '無權限';
+      }
+    }
+
+    function stopMicMonitor() {
+      if (volumeAnimId) {
+        cancelAnimationFrame(volumeAnimId);
+        volumeAnimId = null;
+      }
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      if (audioCtx) {
+        try { audioCtx.close(); } catch (e) {}
+        audioCtx = null;
+      }
+      analyserNode = null;
+      if (elMicVolumeBar) elMicVolumeBar.style.width = '0%';
+      if (elMicVolumeText) elMicVolumeText.textContent = '等待聲音';
     }
 
     function initSpeechRecognition() {
@@ -1610,7 +1668,8 @@
       }
       const rec = new SR();
       rec.lang = 'zh-TW';
-      rec.continuous = true;
+      // iPad Safari 在 continuous = true 時偶爾會靜默卡住不回傳文字，改用單段自動重連模式更穩定
+      rec.continuous = !isIOS;
       rec.interimResults = true;
 
       let sessionFinal = '';
@@ -1660,12 +1719,15 @@
         interimTranscript = '';
 
         if (isSessionActive && !isFinished && consecutiveErrorCount < MAX_CONSECUTIVE_ERRORS) {
-          const delay = Math.min(200 * Math.pow(1.4, consecutiveErrorCount), 2000);
+          const delay = isIOS ? 150 : Math.min(200 * Math.pow(1.4, consecutiveErrorCount), 2000);
           clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(() => {
             if (!isSessionActive || isFinished) return;
             reconnectCount++;
-            updateReconnectBadge(`偵測到停頓，已自動恢復收音 (${reconnectCount})`, 'warn');
+            updateReconnectBadge(
+              isIOS ? `收音中（已自動銜接 ${reconnectCount}）` : `偵測到停頓，已自動恢復收音 (${reconnectCount})`,
+              isIOS ? 'ok' : 'warn'
+            );
             recognition = initSpeechRecognition();
             if (recognition) {
               try {
@@ -1699,12 +1761,15 @@
       elTeacherReviewPanel.classList.add('hidden');
       setPassageHidden(false);
       updateAlignmentAndUI();
-      updateReconnectBadge('連線穩定', 'ok');
+      updateReconnectBadge(isIOS ? 'iPad 穩定收音模式' : '連線穩定', 'ok');
 
       try {
         isListening = true;
         recognition.start();
       } catch (e) {}
+
+      // 啟動即時麥克風音量跳動條
+      startMicMonitor();
 
       elReadingBanner.classList.remove('hidden');
       elStartBtn.disabled = true;
