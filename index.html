@@ -204,9 +204,9 @@
         <div class="flex items-center justify-between gap-2 mb-3">
           <h2 class="text-sm font-bold text-stone-800 flex items-center gap-1.5">
             <span>📚</span> 課文資料庫
-            <span id="dbTotalCount" class="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">6</span>
+            <span id="dbTotalCount" class="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">18</span>
           </h2>
-          <!-- 雲端自動同步狀態徽章 -->
+          <!-- 雲端/本機自動儲存狀態徽章 -->
           <span id="cloudSyncBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-500 border border-stone-200">
             <span id="cloudSyncDot" class="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
             <span id="cloudSyncText">連線中</span>
@@ -228,9 +228,8 @@
           <!-- 由 JS 動態渲染 -->
         </div>
 
-        <!-- 重設預設資料庫 -->
+        <!-- 匯出匯入與重設預設資料庫 -->
         <div class="pt-3 mt-3 border-t border-stone-100 space-y-2">
-          <!-- 新增：JSON 匯出 / 匯入備份按鈕 -->
           <div class="grid grid-cols-2 gap-2">
             <button type="button" id="exportDbBtn" class="text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1 min-h-[40px]">
               <span>📤</span> 匯出備份
@@ -345,7 +344,7 @@
             <span class="text-blue-500 group-open:rotate-180 transition-transform">▼</span>
           </summary>
           <div class="px-4 pb-4 pt-1 space-y-2.5 border-t border-blue-200/50">
-            <input id="simInput" type="text" placeholder="例如輸入錯音與漏字：床前明月光一是地上霜舉頭忘明月" class="w-full px-3 py-2 rounded-lg bg-white border border-blue-200 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-blue-400/40" />
+            <input id="simInput" type="text" placeholder="例如輸入錯音與漏字：小青蛙跳出池塘一眼就看見淡藍的天空" class="w-full px-3 py-2 rounded-lg bg-white border border-blue-200 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-blue-400/40" />
             <div class="flex flex-wrap gap-2">
               <button type="button" id="applySimBtn" class="text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 rounded-lg transition">模擬即時對齊</button>
               <button type="button" id="simTimeoutBtn" class="text-xs font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200 px-3.5 py-1.5 rounded-lg transition">模擬 1 分鐘時間到</button>
@@ -614,7 +613,8 @@
 
     async function initCloudSync() {
       if (typeof __firebase_config === 'undefined') {
-        updateCloudBadge('單次瀏覽', 'loading');
+        // GitHub Pages 等獨立靜態環境：改為本機 localStorage 自動儲存模式
+        updateCloudBadge('本機已儲存', 'synced');
         return;
       }
 
@@ -625,7 +625,6 @@
         cloudAuth = getAuth(app);
         cloudDb = getFirestore(app);
 
-        // 先完成身分驗證，再進行任何雲端讀寫
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           const cred = await signInWithCustomToken(cloudAuth, __initial_auth_token);
           cloudUser = cred.user;
@@ -639,10 +638,8 @@
           return;
         }
 
-        // 公開共用資料路徑：確保電腦與 iPad 讀取同一份課文資料庫
         cloudDocRef = doc(cloudDb, 'artifacts', appId, 'public', 'data', 'reading_database', 'main');
 
-        // 監聽雲端即時變更
         unsubscribeCloud = onSnapshot(
           cloudDocRef,
           (snapshot) => {
@@ -660,7 +657,6 @@
               }
               updateCloudBadge('雲端已同步', 'synced');
             } else {
-              // 雲端尚無資料時，自動將預設課文寫入雲端作為初始資料庫
               if (typeof window.__getCurrentDatabase === 'function') {
                 window.__saveDatabaseToCloud(window.__getCurrentDatabase());
               }
@@ -677,7 +673,6 @@
       }
     }
 
-    // 提供給主程式呼叫的雲端寫入介面
     window.__saveDatabaseToCloud = async function (payload) {
       if (!cloudUser || !cloudDocRef || isApplyingRemoteUpdate) return;
       try {
@@ -704,17 +699,105 @@
 
   <script>
     // =========================================================================
-    // 1. 台灣教育部標準注音字典與預設階層式資料庫
+    // 1. 台灣教育部標準注音字典與預設階層式資料庫（已內建二年級下學期 12 課）
     // =========================================================================
-    const STORAGE_KEY = 'reading_scorer_hierarchical_db_v2';
+    const STORAGE_KEY = 'reading_scorer_hierarchical_db_v3';
 
     const DEFAULT_FOLDERS = [
-      { id: 'f_poems', name: '古詩選', expanded: true },
-      { id: 'f_life', name: '生活與自然', expanded: true }
+      { id: 'f_grade2_2', name: '二年級下學期', expanded: true },
+      { id: 'f_poems', name: '古詩選', expanded: false },
+      { id: 'f_life', name: '生活與自然', expanded: false }
     ];
 
-    // 內建 6 篇課文皆附準確的台灣教育部標準繁體中文注音（字 -> 注音）
+    // 內建 12 課「二年級下學期」課文 + 原有 6 篇預設課文
     const DEFAULT_PASSAGES = [
+      // === 二年級下學期 (12 課) ===
+      {
+        id: 'p_g2s2_01',
+        folderId: 'f_grade2_2',
+        title: '第一課 春天的顏色',
+        content: '小青蛙跳出池塘，一眼就看見淡藍的天空。他快樂的說：「我看見了，春天是藍色的。」小田鼠跑出地洞，一眼就看見青綠的草地。他開心的說：「我看見了，春天是綠色的。」小蜜蜂飛出蜂窩，一眼就看見粉紅的桃花。他高興的說：「我看見了，春天是粉紅色的。」小燕子從很遠的地方飛來，發現到處是五顏六色的景色。他笑咪咪的說：「我看見了，春天的顏色像彩虹。」',
+        zhuyinAnnotated: '小(ㄒㄧㄠˇ)青(ㄑㄧㄥ)蛙(ㄨㄚ)跳(ㄊㄧㄠˋ)出(ㄔㄨ)池(ㄔˊ)塘(ㄊㄤˊ)，一(ㄧˋ)眼(ㄧㄢˇ)就(ㄐㄧㄡˋ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)淡(ㄉㄢˋ)藍(ㄌㄢˊ)的(ㄉㄜ˙)天(ㄊㄧㄢ)空(ㄎㄨㄥ)。他(ㄊㄚ)快(ㄎㄨㄞˋ)樂(ㄌㄜˋ)的(ㄉㄜ˙)說(ㄕㄨㄛ)：「我(ㄨㄛˇ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)了(ㄌㄜ˙)，春(ㄔㄨㄣ)天(ㄊㄧㄢ)是(ㄕˋ)藍(ㄌㄢˊ)色(ㄙㄜˋ)的(ㄉㄜ˙)。」小(ㄒㄧㄠˇ)田(ㄊㄧㄢˊ)鼠(ㄕㄨˇ)跑(ㄆㄠˇ)出(ㄔㄨ)地(ㄉㄧˋ)洞(ㄉㄨㄥˋ)，一(ㄧˋ)眼(ㄧㄢˇ)就(ㄐㄧㄡˋ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)青(ㄑㄧㄥ)綠(ㄌㄩˋ)的(ㄉㄜ˙)草(ㄘㄠˇ)地(ㄉㄧˋ)。他(ㄊㄚ)開(ㄎㄞ)心(ㄒㄧㄣ)的(ㄉㄜ˙)說(ㄕㄨㄛ)：「我(ㄨㄛˇ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)了(ㄌㄜ˙)，春(ㄔㄨㄣ)天(ㄊㄧㄢ)是(ㄕˋ)綠(ㄌㄩˋ)色(ㄙㄜˋ)的(ㄉㄜ˙)。」小(ㄒㄧㄠˇ)蜜(ㄇㄧˋ)蜂(ㄈㄥ)飛(ㄈㄟ)出(ㄔㄨ)蜂(ㄈㄥ)窩(ㄨㄛ)，一(ㄧˋ)眼(ㄧㄢˇ)就(ㄐㄧㄡˋ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)粉(ㄈㄣˇ)紅(ㄏㄨㄥˊ)的(ㄉㄜ˙)桃(ㄊㄠˊ)花(ㄏㄨㄚ)。他(ㄊㄚ)高(ㄍㄠ)興(ㄒㄧㄥˋ)的(ㄉㄜ˙)說(ㄕㄨㄛ)：「我(ㄨㄛˇ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)了(ㄌㄜ˙)，春(ㄔㄨㄣ)天(ㄊㄧㄢ)是(ㄕˋ)粉(ㄈㄣˇ)紅(ㄏㄨㄥˊ)色(ㄙㄜˋ)的(ㄉㄜ˙)。」小(ㄒㄧㄠˇ)燕(ㄧㄢˋ)子(ㄗ˙)從(ㄘㄨㄥˊ)很(ㄏㄣˇ)遠(ㄩㄢˇ)的(ㄉㄜ˙)地(ㄉㄧˋ)方(ㄈㄤ)飛(ㄈㄟ)來(ㄌㄞˊ)，發(ㄈㄚ)現(ㄒㄧㄢˋ)到(ㄉㄠˋ)處(ㄔㄨˋ)是(ㄕˋ)五(ㄨˇ)顏(ㄧㄢˊ)六(ㄌㄧㄡˋ)色(ㄙㄜˋ)的(ㄉㄜ˙)景(ㄐㄧㄥˇ)色(ㄙㄜˋ)。他(ㄊㄚ)笑(ㄒㄧㄠˋ)咪(ㄇㄧ)咪(ㄇㄧ)的(ㄉㄜ˙)說(ㄕㄨㄛ)：「我(ㄨㄛˇ)看(ㄎㄢˋ)見(ㄐㄧㄢˋ)了(ㄌㄜ˙)，春(ㄔㄨㄣ)天(ㄊㄧㄢ)的(ㄉㄜ˙)顏(ㄧㄢˊ)色(ㄙㄜˋ)像(ㄒㄧㄤˋ)彩(ㄘㄞˇ)虹(ㄏㄨㄥˊ)。」'
+      },
+      {
+        id: 'p_g2s2_02',
+        folderId: 'f_grade2_2',
+        title: '第二課 花衣裳',
+        content: '今天是媽媽的生日，弟弟、妹妹和我想要做一件衣裳送給她。因為想給媽媽驚喜，所以放學後，我們躲在房間裡，討論怎麼做這件衣裳。弟弟說：「我喜歡黃色，我想送媽媽黃色的上衣。」妹妹指著故事書說：「這件衣裳要有長長的裙子，而且穿起來要像公主一樣美麗。」我拍著手說：「太好了！媽媽喜歡紫色，我想將紫色的小花加在這件衣服上，這樣看起來會更漂亮。」我們分工合作，弟弟剪一剪，妹妹畫一畫，我貼一貼，「花衣裳」很快就完成了。吃晚飯的時候，大家開心的為媽媽慶生，我們拿出做好的「花衣裳」送給她。媽媽說：「好漂亮的衣裳啊！我『穿起來』好看嗎？」媽媽的笑容就像「花衣裳」一樣，真美麗！',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_03',
+        folderId: 'f_grade2_2',
+        title: '第三課 彩色王國',
+        content: '從前，在一座高高的山上，有紅色、黃色和藍色三個王國。紅色王國裡只有紅色，人們對每件事都很熱情，也喜歡認識新朋友。黃色王國裡只有黃色，人們每天面帶微笑，看起來自在快樂。藍色王國裡全是藍色，人們沉著冷靜，臉上沒有什麼表情。不同王國的人們各自生活，不相往來。有一天，天氣突然變壞，吹來陣陣強風，不同顏色花朵的種子，被風吹到不同的王國，過一陣子，花兒就一朵朵綻放了。「看哪！真是神奇！」人們發現奇特的花朵顏色，七嘴八舌的討論著。於是，有人欣賞不同顏色的花朵，有人用新顏色作畫，還有人在美麗的花園裡玩遊戲。「如果我們有不同的種子，就可以開出各種顏色的花，生活一定會變得更有趣！」三個王國的人們都有了相同的想法。於是，大家開始互換種子，種出五顏六色的花朵。從此，三個王國的人們互相幫忙，共同生活，這裡漸漸變成和氣融融的彩色王國。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_04',
+        folderId: 'f_grade2_2',
+        title: '第四課 爸爸',
+        content: '爸爸像太陽，散發熱力和光芒，穿過白雲透過窗，躲貓貓的時候，再暗的地方都被他照亮。爸爸像月亮，高高掛在天空上，微笑嘴角輕輕揚，散步的時候，陪我走過大街小巷。爸爸像星星，一閃一閃亮晶晶，床邊故事說不停，當我睡著的時候，悄悄點亮床前的小燈。星星、月亮和太陽，時常陪在我身旁。爸爸的臂膀，是我永遠的避風港。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_05',
+        folderId: 'f_grade2_2',
+        title: '第五課 我的家人',
+        content: '今天下課時，我們圍在老師身邊，一起看著剛剛畫完的作品。力興的爸媽在外地工作。他畫的是爺爺和奶奶在果園裡採收香蕉，他和妹妹都在一旁幫忙。意如的媽媽是軍人，畫中的她穿著軍服，站在飛機前面，看起來真神氣。一旁的永成告訴大家：「我畫的是爸爸辛苦工作、汗水直流的樣子。爸爸說，他蓋的房子堅固又安全。」我畫了咪咪跟前跟後，陪著媽媽做家事的樣子。「她」也常常陪著我看書、畫畫和玩遊戲，就像我的「小妹妹」，也是家中的小寶貝。我發現每幅畫都有一個小故事，不管作品上畫的是誰，他們都是我們心愛的家人。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_06',
+        folderId: 'f_grade2_2',
+        title: '第六課 愛笑的大樹',
+        content: '星期一，我們走進教室，看到後面有一棵「大樹」，只是上面沒有半片葉子，難道是老師來不及貼上葉子嗎？老師說：「我們一起幫大樹長出葉子吧！只要……。」什麼時候會長出第一片葉子呢？大家都很好奇。一天、兩天、三天……到了第七天，樹上終於長出了一片黃色的小葉子，這片樹葉是如青寫的。我送媽媽一張卡片。如青笑咪咪的說，媽媽一看到卡片，就立刻把她抱起來親一下，如青看起來好開心哪！樹上的葉子越來越多，每天，我們都會去大樹前看一看，念一念新長出的葉子，並且猜一猜是誰寫的。我念課文給媽媽聽。雨虹借我一枝鉛筆。我發現校園裡的花開了。我學會騎腳踏車了！我跟哥哥一起掃地。爸爸煎牛排給我吃。一件件快樂的事情，就像一張張的笑臉，我們的教室後面，好像多了一棵愛笑的大樹。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_07',
+        folderId: 'f_grade2_2',
+        title: '第七課 月光河',
+        content: '很久很久以前，有一條神祕的河，每到月圓的那一天，河裡就會出現很多圓圓的月亮，森林裡的動物們都叫它「月光河」。月圓的那一天，月光河旁的聚會將要開始了。除了小白兔沒有來，其他的動物都來了，小猴子說他生病了。大家都說：「小白兔一定很難過，我們去探望他。」小白兔看見大家都來了，欣喜的說：「謝謝你們來看我，我的身體好多了。可惜今天晚上，我卻無法看到月光河裡的月亮。」動物們想了一個好辦法，在院子裡挖了一個大坑之後，再請小象到月光河邊，用鼻子吸水，一次又一次，直到院子裡的坑成了一個小池塘。池塘裡也有很多圓圓的月亮，和月光河的一模一樣。小白兔很高興，跟大家在小池塘邊，度過了快樂的夜晚。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_08',
+        folderId: 'f_grade2_2',
+        title: '第八課 黃狗生蛋',
+        content: '有一天，公雞散步時，經過黃狗媽媽的家，發現狗窩裡有一顆蛋。他大吃一驚，一邊跑，一邊大叫：「奇怪！奇怪！黃狗媽媽會生蛋，真不可思議……。」山羊、鴨子和鴕鳥都不敢相信，他們好奇的跟著公雞，來到黃狗媽媽的家。公雞指著窩裡的蛋，說：「我說的話沒錯吧！那不是蛋嗎？」山羊搖搖頭，說：「奇怪，狗窩裡怎麼會有蛋？」公雞說：「狗會生蛋，當然奇怪！」山羊張大眼睛，仔細的看了一會兒，說：「怎麼好像鴨蛋，又好像鴕鳥蛋呢？」「鴨蛋才沒這麼大。」鴨子說。「鴕鳥蛋不可能那麼小。」鴕鳥說。山羊想了想，說：「如果公雞說的話沒錯，那就真的是狗蛋！」黃狗媽媽生蛋的消息傳得很快，大家都跑過來看。不久，黃狗媽媽從外面回來，看見門前這麼熱鬧，嚇了一跳，以為發生了什麼大事。公雞一看見她，立刻跑過去問：「黃狗媽媽快告訴大家，你什麼時候學會生蛋的？」黃狗媽媽看著窩裡的蛋，忍不住笑了，說：「鵝媽媽出門去找朋友，這顆蛋，是她請我照顧的。」',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_09',
+        folderId: 'f_grade2_2',
+        title: '第九課 神筆馬良',
+        content: '馬良是個愛畫畫的孩子。他家裡沒有錢買筆，所以每天拿著樹枝當筆到處畫畫。有一天晚上，他夢見一個老人，老人說：「我要送你一枝神筆。」馬良醒來，看到手上真的有一枝筆。他用那枝筆畫了一隻鳥，鳥兒就拍拍翅膀，飛到天上；畫了一條魚，魚就搖搖尾巴，游進水裡。有了這枝筆，馬良天天為村子裡的人畫畫。誰家沒有房子，就為他畫房子；誰家沒有牛，就為他畫牛。貪心的皇帝知道了，派人把馬良抓來，要他畫出金山銀山，不然就不准他回家。馬良只好拿起筆來，先畫一艘船，接著畫一片大海，海中有一座小島，島上有一棵搖錢樹，樹上長滿了閃閃發光的元寶。皇帝立刻坐上船，高興的往小島出發。馬良不停的畫，畫一陣陣的風，畫一波波的浪，海面上掀起大風大浪，就把船吹得看不見了。沒有人知道皇帝去了哪裡，但回到村子的馬良，還是一直幫大家畫畫呢！',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_10',
+        folderId: 'f_grade2_2',
+        title: '第十課 小熊的邀請',
+        content: '朝陽照亮林間，白雲飄過山邊，小熊踮起腳尖，從高高的木架上，拿下一些故事書，手舞足蹈走出門。小熊拿出一本書給大象。大象轉過頭，聞了聞書，說：「我正趕著去喝水！」大象朝著河邊，搖著耳朵，頭也不回。小熊拿出一本書給小鳥。小鳥飛下來，啄了啄書，說：「我正忙著去抓蟲！」小鳥朝著天空，拍拍翅膀，飛向遠方。小熊低著頭，拿出一本書給袋鼠媽媽。袋鼠媽媽停下腳步，摸了摸書，說：「要借給我看嗎？」袋鼠媽媽想起小時候聽故事的快樂時光，牽起小袋鼠的手，說：「我們一起讀吧！」小熊笑得像朵花兒，蹦蹦跳跳好開心。琅琅讀書聲傳四方，大象靠過來了，小鳥也飛來了。森林裡的動物們，大家圍坐在一起，讀著故事，聽著故事。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_11',
+        folderId: 'f_grade2_2',
+        title: '第十一課 小讀者樂園',
+        content: '這個星期六，我和哥哥一起去圖書館，參加「小讀者樂園」的活動。我和哥哥可以在圖書館得到有趣的知識，挖到好多寶，你要不要跟我們一起去呢？這次的主題是「蟲蟲大力士」，主講人不但教我們認識各種不同的甲蟲，而且說明了甲蟲的一生。聽完後，我們開始畫甲蟲卡。我仔細的看、認真的畫，對甲蟲的外形更加清楚。為了想要進一步認識甲蟲，我借了甲蟲王這本書回家。借書時，圖書館的志工告訴我，下個星期還有「作家有約」和「生活中的數學」，歡迎大家一起來交流。這些活動我都想參加，真令人期待！回到家，我一邊看著借來的書，一邊回想著今天的活動，才知道甲蟲的世界這麼奇妙。哥哥說，下個月「小讀者樂園」的主題是「小人國冒險記」，我就想先去圖書館借故事書。一聽到這個消息，圖書館真像一座大寶庫，在那裡可以得到許多知識，我要探索其中的奧祕。',
+        zhuyinAnnotated: ''
+      },
+      {
+        id: 'p_g2s2_12',
+        folderId: 'f_grade2_2',
+        title: '第十二課 巨人山',
+        content: '當太陽慢慢的從海面升起，我們終於把「巨人山」固定在海邊，這時大家都又渴又累，說不出話來。我坐在一旁，靜靜的望著這座山。他的頭髮如千年的樹根，手臂像高大的城牆，一陣陣和狂風一樣的呼吸，差點兒把人吹得四處飛散。我驚奇的發現：自己的身高竟然只和他的小指頭一樣長！在我還沒回過神的時候，突然傳來許多尖叫聲，原來「巨人山」睜開了雙眼，嚇得大家趕緊跑開。不過，他只是看著我們，嘴巴輕輕說著：「ㄏㄜㄨㄚ ㄏㄚ ㄇㄚ……。」國王猜想他可能是餓了，派人運來上百個裝滿食物的大木桶。我們小心的把食物倒進他嘴裡，沒想到，他一口就吃下五個大木桶的分量，馬上又張開嘴巴。才一會兒，所有的食物都被他吃光了。天哪！那可是好幾百人一天的食物哇！這座「巨人山」，到底是從哪裡來的怪物？',
+        zhuyinAnnotated: ''
+      },
+
+      // === 原有預設課文 (6 篇) ===
       {
         id: 'p_jys',
         folderId: 'f_poems',
@@ -752,14 +835,14 @@
       },
       {
         id: 'p_library',
-        folderId: null, // 根目錄單篇課文
+        folderId: null,
         title: '圖書館的午後',
         content: '週六的下午，圖書館裡安靜極了。書架上擺滿奇妙的科學百科與繪本。大家專心地翻閱書頁，享受閱讀的樂趣。',
         zhuyinAnnotated: '週(ㄓㄡ)六(ㄌㄧㄡˋ)的(ㄉㄜ˙)下(ㄒㄧㄚˋ)午(ㄨˇ)，圖(ㄊㄨˊ)書(ㄕㄨ)館(ㄍㄨㄢˇ)裡(ㄌㄧˇ)安(ㄢ)靜(ㄐㄧㄥˋ)極(ㄐㄧˊ)了(ㄌㄜ˙)。書(ㄕㄨ)架(ㄐㄧㄚˋ)上(ㄕㄤˋ)擺(ㄅㄞˇ)滿(ㄇㄢˇ)奇(ㄑㄧˊ)妙(ㄇㄧㄠˋ)的(ㄉㄜ˙)科(ㄎㄜ)學(ㄒㄩㄝˊ)百(ㄅㄞˇ)科(ㄎㄜ)與(ㄩˇ)繪(ㄏㄨㄟˋ)本(ㄅㄣˇ)。大(ㄉㄚˋ)家(ㄐㄧㄚ)專(ㄓㄨㄢ)心(ㄒㄧㄣ)地(ㄉㄜ˙)翻(ㄈㄢ)閱(ㄩㄝˋ)書(ㄕㄨ)頁(ㄧㄝˋ)，享(ㄒㄧㄤˇ)受(ㄕㄡˋ)閱(ㄩㄝˋ)讀(ㄉㄨˊ)的(ㄉㄜ˙)樂(ㄌㄜˋ)趣(ㄑㄩˋ)。'
       }
     ];
 
-    // 常用字內建備援注音表（供使用者新增未標註課文時自動提示）
+    // 常用字內建備援注音表
     const COMMON_ZHUYIN_MAP = {
       '的':'ㄉㄜ˙','一':'ㄧ','是':'ㄕˋ','在':'ㄗㄞˋ','不':'ㄅㄨˋ','了':'ㄌㄜ˙','有':'ㄧㄡˇ','和':'ㄏㄢˋ',
       '人':'ㄖㄣˊ','這':'ㄓㄜˋ','中':'ㄓㄨㄥ','大':'ㄉㄚˋ','為':'ㄨㄟˋ','上':'ㄕㄤˋ','個':'ㄍㄜ˙','國':'ㄍㄨㄛˊ',
@@ -785,6 +868,46 @@
     const FILLER_WORDS = new Set(['啊', '呢', '吧', '嘛', '喔', '哦', '呃', '嗯']);
     const ARTICULATION_TAGS = ['平翹舌混淆', '鼻音/邊音', '送氣/不送氣', '聲調錯誤', '韻母混淆', '替代音', '省略音'];
 
+    // DOM 元素參考
+    const elDbTotalCount = document.getElementById('dbTotalCount');
+    const elDbTree = document.getElementById('dbTreeContainer');
+    const elPassageFolderBadge = document.getElementById('passageFolderBadge');
+    const elPassageTitle = document.getElementById('passageTitle');
+    const elPassageMeta = document.getElementById('passageMeta');
+    const elPassageDisplay = document.getElementById('passageDisplay');
+    const elLegendBar = document.getElementById('legendBar');
+    const elHiddenNoticeCard = document.getElementById('hiddenNoticeCard');
+    const elHiddenNoticeTitle = document.getElementById('hiddenNoticeTitle');
+    const elTeacherReviewPanel = document.getElementById('teacherReviewPanel');
+    const elReviewRawTranscript = document.getElementById('reviewRawTranscript');
+    const elBtnZhuyin = document.getElementById('btnModeZhuyin');
+    const elBtnPlain = document.getElementById('btnModePlain');
+    const elFuzzyToggle = document.getElementById('fuzzyModeToggle');
+    const elStatusDot = document.getElementById('statusDot');
+    const elStatusDotPing = document.getElementById('statusDotPing');
+    const elStatusText = document.getElementById('statusText');
+    const elReadingBanner = document.getElementById('readingBanner');
+    const elReconnectBadge = document.getElementById('reconnectBadge');
+    const elStartBtn = document.getElementById('startBtn');
+    const elFinishEarlyBtn = document.getElementById('finishEarlyBtn');
+    const elResetBtn = document.getElementById('resetBtn');
+    const elStatTotal = document.getElementById('statTotal');
+    const elStatCorrect = document.getElementById('statCorrect');
+    const elStatMissed = document.getElementById('statMissed');
+    const elStatWrong = document.getElementById('statWrong');
+    const elStatAccuracy = document.getElementById('statAccuracy');
+    const elAccuracyBar = document.getElementById('accuracyBar');
+    const elAccuracyBarTop = document.getElementById('accuracyProgressBarTop');
+    const elSummaryCard = document.getElementById('summaryCard');
+    const elSummaryGrade = document.getElementById('summaryGrade');
+    const elSummaryMessage = document.getElementById('summaryMessage');
+    const elToggleRevealBtn = document.getElementById('toggleRevealBtn');
+    const elToggleRevealLabel = document.getElementById('toggleRevealLabel');
+    const elErrorListCount = document.getElementById('errorListCount');
+    const elErrorTableBody = document.getElementById('errorTableBody');
+    const elMissedListCount = document.getElementById('missedListCount');
+    const elMissedList = document.getElementById('missedList');
+
     // 狀態變數
     let db = { folders: [], passages: [] };
     let currentPassage = null;
@@ -794,7 +917,7 @@
 
     let recognition = null;
     let isListening = false;
-    let isSessionActive = false; // iPad 防斷線核心狀態：開始且未滿60秒/未手動停止時為 true
+    let isSessionActive = false;
     let isFinished = false;
     let isTextHidden = false;
     let limitTimer = null;
@@ -803,7 +926,7 @@
     let consecutiveErrorCount = 0;
     const MAX_CONSECUTIVE_ERRORS = 5;
 
-    let accumulatedFinalTranscript = ''; // 跨重連累積的最終辨識文字
+    let accumulatedFinalTranscript = '';
     let finalTranscript = '';
     let interimTranscript = '';
     let pendingImportData = null;
@@ -815,71 +938,72 @@
     let editingPassageId = null;
     let confirmCallback = null;
 
-    // DOM 快取
-    const elDbTree = document.getElementById('dbTreeContainer');
-    const elDbTotalCount = document.getElementById('dbTotalCount');
-    const elPassageFolderBadge = document.getElementById('passageFolderBadge');
-    const elPassageTitle = document.getElementById('passageTitle');
-    const elPassageMeta = document.getElementById('passageMeta');
-    const elPassageDisplay = document.getElementById('passageDisplay');
-    const elLegendBar = document.getElementById('legendBar');
-    const elHiddenNoticeCard = document.getElementById('hiddenNoticeCard');
-    const elHiddenNoticeTitle = document.getElementById('hiddenNoticeTitle');
-    const elReadingBanner = document.getElementById('readingBanner');
-    const elReconnectBadge = document.getElementById('reconnectBadge');
-
-    const elBtnZhuyin = document.getElementById('btnModeZhuyin');
-    const elBtnPlain = document.getElementById('btnModePlain');
-    const elStartBtn = document.getElementById('startBtn');
-    const elFinishEarlyBtn = document.getElementById('finishEarlyBtn');
-    const elResetBtn = document.getElementById('resetBtn');
-    const elFuzzyToggle = document.getElementById('fuzzyModeToggle');
-
-    const elStatusDot = document.getElementById('statusDot');
-    const elStatusDotPing = document.getElementById('statusDotPing');
-    const elStatusText = document.getElementById('statusText');
-
-    const elStatTotal = document.getElementById('statTotal');
-    const elStatCorrect = document.getElementById('statCorrect');
-    const elStatMissed = document.getElementById('statMissed');
-    const elStatWrong = document.getElementById('statWrong');
-    const elStatAccuracy = document.getElementById('statAccuracy');
-    const elAccuracyBar = document.getElementById('accuracyBar');
-    const elAccuracyBarTop = document.getElementById('accuracyProgressBarTop');
-
-    const elSummaryCard = document.getElementById('summaryCard');
-    const elSummaryGrade = document.getElementById('summaryGrade');
-    const elSummaryMessage = document.getElementById('summaryMessage');
-    const elToggleRevealBtn = document.getElementById('toggleRevealBtn');
-    const elToggleRevealLabel = document.getElementById('toggleRevealLabel');
-    const elTeacherReviewPanel = document.getElementById('teacherReviewPanel');
-    const elReviewRawTranscript = document.getElementById('reviewRawTranscript');
-
-    const elErrorListCount = document.getElementById('errorListCount');
-    const elErrorTableBody = document.getElementById('errorTableBody');
-    const elMissedListCount = document.getElementById('missedListCount');
-    const elMissedList = document.getElementById('missedList');
-
     // =========================================================================
-    // 2. 資料庫讀寫（雲端即時同步 + 記憶體狀態）與階層式樹狀清單渲染
+    // 2. 資料庫讀寫（本機 localStorage 自動備援 + 雲端即時同步）
     // =========================================================================
-    function loadDB() {
-      db = {
-        folders: DEFAULT_FOLDERS.map(f => ({ ...f })),
-        passages: DEFAULT_PASSAGES.map(p => ({ ...p }))
-      };
+    function readLocalDB() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.folders) && Array.isArray(parsed.passages)) {
+          return {
+            folders: parsed.folders.map(f => ({
+              id: f.id,
+              name: f.name,
+              expanded: f.expanded !== false
+            })),
+            passages: parsed.passages.map(p => ({
+              id: p.id,
+              folderId: p.folderId || null,
+              title: p.title,
+              content: p.content,
+              zhuyinAnnotated: p.zhuyinAnnotated || ''
+            }))
+          };
+        }
+      } catch (err) {
+        console.warn('讀取本機 localStorage 失敗:', err);
+      }
+      return null;
     }
 
-    function saveDB() {
-      if (typeof window.__saveDatabaseToCloud === 'function') {
-        window.__saveDatabaseToCloud({
-          folders: db.folders,
-          passages: db.passages
-        });
+    function writeLocalDB(payload) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          folders: payload.folders || [],
+          passages: payload.passages || [],
+          updatedAt: Date.now()
+        }));
+      } catch (err) {
+        console.warn('寫入本機 localStorage 失敗（可能為無痕模式或空間已滿）:', err);
       }
     }
 
-    // 接收來自其他裝置（例如電腦 -> iPad）的即時雲端更新
+    function loadDB() {
+      const saved = readLocalDB();
+      if (saved) {
+        db = saved;
+      } else {
+        db = {
+          folders: DEFAULT_FOLDERS.map(f => ({ ...f })),
+          passages: DEFAULT_PASSAGES.map(p => ({ ...p }))
+        };
+        writeLocalDB(db);
+      }
+    }
+
+    function saveDB() {
+      const payload = {
+        folders: db.folders,
+        passages: db.passages
+      };
+      writeLocalDB(payload);
+      if (typeof window.__saveDatabaseToCloud === 'function') {
+        window.__saveDatabaseToCloud(payload);
+      }
+    }
+
     window.__getCurrentDatabase = function () {
       return { folders: db.folders, passages: db.passages };
     };
@@ -899,6 +1023,7 @@
           zhuyinAnnotated: p.zhuyinAnnotated || ''
         }))
       };
+      writeLocalDB(db);
 
       if (currentPassage) {
         const updatedCurrent = db.passages.find(p => p.id === currentPassage.id);
@@ -914,7 +1039,6 @@
       }
 
       renderDBTree();
-      // 若學生正在朗讀中，不強制清空畫面的辨識狀態，僅更新目錄
       if (!isSessionActive && !isFinished) {
         initPassageView();
       }
@@ -975,7 +1099,6 @@
       elDbTotalCount.textContent = db.passages.length;
       elDbTree.innerHTML = '';
 
-      // 渲染文件夾與其中課文
       db.folders.forEach(folder => {
         const items = db.passages.filter(p => p.folderId === folder.id);
         const wrapper = document.createElement('div');
@@ -1031,7 +1154,6 @@
         elDbTree.appendChild(wrapper);
       });
 
-      // 渲染根目錄（未分類）單篇課文
       const uncategorized = db.passages.filter(p => !p.folderId || !db.folders.some(f => f.id === p.folderId));
       if (uncategorized.length > 0) {
         const label = document.createElement('div');
@@ -1184,7 +1306,6 @@
       const n = targetArr.length;
       const m = spokenChars.length;
 
-      // 尚未有任何語音輸入時，全部為 pending
       if (m === 0) {
         return {
           states: targetArr.map(() => ({ status: 'pending', spoken: '' })),
@@ -1196,7 +1317,6 @@
         };
       }
 
-      // DP 矩陣 (Levenshtein edit distance)
       const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
       for (let i = 0; i <= n; i++) dp[i][0] = i;
       for (let j = 0; j <= m; j++) dp[0][j] = j;
@@ -1207,14 +1327,13 @@
           const sc = normalizeChar(spokenChars[j - 1], fuzzy);
           const cost = tc === sc ? 0 : 1;
           dp[i][j] = Math.min(
-            dp[i - 1][j - 1] + cost, // match or substitute
-            dp[i - 1][j] + 1,        // deletion (漏唸)
-            dp[i][j - 1] + 1         // insertion (多唸)
+            dp[i - 1][j - 1] + cost,
+            dp[i - 1][j] + 1,
+            dp[i][j - 1] + 1
           );
         }
       }
 
-      // 回溯取得最後對應到目標字的位置（避免未唸到的後半段全被算成漏唸）
       let bestI = n;
       if (!isFinished) {
         let minVal = dp[0][m];
@@ -1249,7 +1368,7 @@
           states[i - 1] = { status: 'missed', spoken: '' };
           i--;
         } else if (j > 0) {
-          j--; // 多唸字忽略
+          j--;
         }
       }
 
@@ -1279,7 +1398,6 @@
       const fuzzy = elFuzzyToggle.checked;
       lastAlignment = alignTranscriptWithTarget(validTargetTokens, combined, fuzzy);
 
-      // 更新課文字塊顏色
       lastAlignment.states.forEach((st, idx) => {
         const el = document.getElementById(`tok-${idx}`);
         if (!el) return;
@@ -1304,7 +1422,6 @@
       elAccuracyBar.style.width = `${accuracy}%`;
       elAccuracyBarTop.style.width = `${accuracy}%`;
 
-      // 錯誤發音對照紀錄表
       elErrorListCount.textContent = `${alignment.errors.length} 筆`;
       if (alignment.errors.length === 0) {
         elErrorTableBody.innerHTML = '<tr><td colspan="3" class="py-6 text-center text-stone-400">目前無錯誤發音紀錄</td></tr>';
@@ -1318,7 +1435,6 @@
         `).join('');
       }
 
-      // 漏唸字清單
       elMissedListCount.textContent = `${alignment.missed.length} 字`;
       if (alignment.missed.length === 0) {
         elMissedList.innerHTML = '目前無漏唸字';
@@ -1500,7 +1616,7 @@
       let sessionFinal = '';
 
       rec.onresult = (event) => {
-        consecutiveErrorCount = 0; // 成功收到辨識結果即重置錯誤計數
+        consecutiveErrorCount = 0;
         let interim = '';
         let currentFinal = '';
         for (let i = 0; i < event.results.length; i++) {
@@ -1522,7 +1638,6 @@
           return;
         }
         if (event.error === 'no-speech') {
-          // 靜默停頓不視為致命錯誤，等待自動重連
           return;
         }
         if (event.error === 'network') {
@@ -1537,7 +1652,6 @@
       };
 
       rec.onend = () => {
-        // 將本次連線已確認的文字累加保存，避免 Safari 重啟時清空
         if (sessionFinal) {
           accumulatedFinalTranscript += sessionFinal;
           sessionFinal = '';
@@ -1601,7 +1715,6 @@
       elStatusDotPing.classList.remove('hidden');
       elStatusText.textContent = '朗讀進行中';
 
-      // 背景 60 秒計時（不顯示倒數）
       clearTimeout(limitTimer);
       limitTimer = setTimeout(() => {
         finishTest('時間到！測驗結束，課文已自動隱藏');
@@ -1905,7 +2018,7 @@
     document.getElementById('openAddFolderBtn').addEventListener('click', openAddFolderModal);
     document.getElementById('openAddPassageBtn').addEventListener('click', openAddPassageModal);
     document.getElementById('resetDbBtn').addEventListener('click', () => {
-      openConfirmModal('重設預設資料庫', '確定要還原為預設的文件夾與 6 篇課文嗎？您自訂的資料將被覆蓋。', () => {
+      openConfirmModal('重設預設資料庫', '確定要還原為預設的文件夾與 18 篇課文（含二年級下學期 12 課）嗎？您自訂的資料將被覆蓋。', () => {
         db = {
           folders: DEFAULT_FOLDERS.map(f => ({ ...f })),
           passages: DEFAULT_PASSAGES.map(p => ({ ...p }))
@@ -1939,7 +2052,7 @@
       loadDB();
       renderArticulationTags();
       setZhuyinMode(true);
-      currentPassage = { ...db.passages[0] };
+      currentPassage = db.passages.length > 0 ? { ...db.passages[0] } : null;
       renderDBTree();
       initPassageView();
     });
