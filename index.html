@@ -1163,6 +1163,7 @@
     let isListening = false;
     let isSessionActive = false;
     let isFinished = false;
+    let isSimPreview = false;
     let isTextHidden = false;
     let limitTimer = null;
     let reconnectTimer = null;
@@ -1729,8 +1730,8 @@
       const fuzzy = elFuzzyToggle.checked;
       lastAlignment = alignTranscriptWithTarget(validTargetTokens, combined, fuzzy);
 
-      // 測驗結束前不即時顯示對錯變色與評分結果，結束後才一次顯示
-      if (!isFinished) {
+      // 正式測驗結束前不即時顯示對錯變色與評分結果，結束後或手動模擬時才顯示
+      if (!isFinished && !isSimPreview) {
         validTargetTokens.forEach((_, idx) => {
           const el = document.getElementById(`tok-${idx}`);
           if (el) el.className = 'char-box state-pending';
@@ -1840,6 +1841,7 @@
       stopRecognitionOnly();
       clearTimeout(limitTimer);
       isFinished = false;
+      isSimPreview = false;
       accumulatedFinalTranscript = '';
       finalTranscript = '';
       interimTranscript = '';
@@ -2096,6 +2098,7 @@
       reconnectCount = 0;
       consecutiveErrorCount = 0;
       isFinished = false;
+      isSimPreview = false;
       isSessionActive = true;
 
       recognition = initSpeechRecognition();
@@ -2454,13 +2457,22 @@
     elToggleRevealBtn.addEventListener('click', () => setPassageHidden(!isTextHidden));
 
     document.getElementById('applySimBtn').addEventListener('click', () => {
-      finalTranscript = document.getElementById('simInput').value.trim();
+      const txt = document.getElementById('simInput').value.trim();
+      if (!txt) {
+        showToast('請先在輸入框中貼上或輸入模擬朗讀文字', 'warning');
+        return;
+      }
+      finalTranscript = txt;
       interimTranscript = '';
+      isSimPreview = true;
+      setPassageHidden(false);
       updateAlignmentAndUI();
+      showToast('已套用模擬文字並顯示即時對齊結果');
     });
     document.getElementById('simTimeoutBtn').addEventListener('click', () => {
       const txt = document.getElementById('simInput').value.trim();
       if (txt) { finalTranscript = txt; interimTranscript = ''; }
+      isSimPreview = false;
       finishTest('時間到！測驗結束，課文已自動隱藏');
     });
 
