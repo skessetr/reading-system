@@ -591,6 +591,49 @@
   <!-- Toast 通知 -->
   <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
+  <!-- 全螢幕朗讀模式覆蓋層（按下開始朗讀後自動開啟） -->
+  <div id="fullscreenReadingOverlay" class="hidden fixed inset-0 z-40 bg-[#FAF8F5] flex flex-col">
+    <!-- 頂部精簡狀態列（不顯示時間） -->
+    <div class="shrink-0 bg-white/95 backdrop-blur border-b border-stone-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="fsFolderBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0">文件夾</span>
+        <h2 id="fsTitle" class="text-base sm:text-lg font-bold text-stone-800 truncate">課文標題</h2>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5 text-xs">
+        <span class="inline-flex items-center gap-1.5 font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200">
+          <span class="relative flex h-2.5 w-2.5">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+          </span>
+          <span>朗讀進行中</span>
+        </span>
+        <span id="fsReconnectBadge" class="font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          連線穩定
+        </span>
+        <div class="hidden sm:flex items-center gap-1.5 bg-stone-100 px-2.5 py-1 rounded-full border border-stone-200">
+          <span>🎤</span>
+          <div class="w-16 h-2 bg-stone-200 rounded-full overflow-hidden">
+            <div id="fsMicVolumeBar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 rounded-full transition-all duration-75" style="width: 0%"></div>
+          </div>
+          <span id="fsMicVolumeText" class="text-[11px] text-stone-500 w-14 text-right">等待聲音</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 全螢幕課文捲動區（大字體，方便從第一個字開始朗讀） -->
+    <div id="fullscreenPassageContent" class="flex-1 overflow-y-auto px-5 sm:px-10 md:px-14 pt-6 sm:pt-8 pb-32 max-w-5xl w-full mx-auto text-3xl sm:text-4xl md:text-[42px] leading-[2.35] tracking-wider text-stone-800 select-text break-words">
+      <!-- 由 JS 動態填入注音字塊 -->
+    </div>
+
+    <!-- 浮動在畫面最下方的「提前結束」按鈕 -->
+    <div class="fixed bottom-0 inset-x-0 z-50 pointer-events-none flex justify-center px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <button type="button" id="fsFinishEarlyBtn" class="pointer-events-auto inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-[0.97] text-white font-bold text-base sm:text-lg shadow-xl border-2 border-white/80 transition">
+        <span>⏹</span>
+        <span>提前結束並隱藏課文</span>
+      </button>
+    </div>
+  </div>
+
   <!-- 雲端自動同步模組（跨裝置即時同步文件夾與課文） -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -925,6 +968,16 @@
     const elErrorTableBody = document.getElementById('errorTableBody');
     const elMissedListCount = document.getElementById('missedListCount');
     const elMissedList = document.getElementById('missedList');
+
+    // 全螢幕朗讀模式 DOM
+    const elFsOverlay = document.getElementById('fullscreenReadingOverlay');
+    const elFsFolderBadge = document.getElementById('fsFolderBadge');
+    const elFsTitle = document.getElementById('fsTitle');
+    const elFsPassageContent = document.getElementById('fullscreenPassageContent');
+    const elFsFinishEarlyBtn = document.getElementById('fsFinishEarlyBtn');
+    const elFsReconnectBadge = document.getElementById('fsReconnectBadge');
+    const elFsMicVolumeBar = document.getElementById('fsMicVolumeBar');
+    const elFsMicVolumeText = document.getElementById('fsMicVolumeText');
 
     // 狀態變數
     let db = { folders: [], passages: [] };
@@ -1280,12 +1333,42 @@
         elBtnZhuyin.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-emerald-700 shadow-sm';
         elBtnPlain.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-stone-500 hover:text-stone-800';
         elPassageDisplay.classList.remove('hide-zhuyin');
+        if (elFsPassageContent) elFsPassageContent.classList.remove('hide-zhuyin');
       } else {
         elBtnPlain.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-emerald-700 shadow-sm';
         elBtnZhuyin.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-stone-500 hover:text-stone-800';
         elPassageDisplay.classList.add('hide-zhuyin');
+        if (elFsPassageContent) elFsPassageContent.classList.add('hide-zhuyin');
       }
       if (lastAlignment) renderStatsAndLists(lastAlignment);
+    }
+
+    function openFullscreenReading() {
+      if (!elFsOverlay || !currentPassage) return;
+      const folder = db.folders.find(f => f.id === currentPassage.folderId);
+      elFsFolderBadge.textContent = folder ? folder.name : '未分類';
+      elFsTitle.textContent = currentPassage.title;
+
+      if (showZhuyin) elFsPassageContent.classList.remove('hide-zhuyin');
+      else elFsPassageContent.classList.add('hide-zhuyin');
+
+      elFsPassageContent.innerHTML = targetTokens.map(t => {
+        if (!t.isTarget) {
+          if (t.char === '\n') return '<br />';
+          return `<span class="char-punct">${t.char}</span>`;
+        }
+        return `<span id="fs-tok-${t.targetIndex}" class="char-box state-pending"><span class="bopomofo-cell"><span class="hanzi-glyph">${t.char}</span>${renderZhuyinStackHTML(t.zhuyin)}</span></span>`;
+      }).join('');
+
+      elFsPassageContent.scrollTop = 0;
+      elFsOverlay.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+    }
+
+    function closeFullscreenReading() {
+      if (!elFsOverlay) return;
+      elFsOverlay.classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
     }
 
     function initPassageView() {
@@ -1419,6 +1502,55 @@
       return { states, correctCount, missedCount, wrongCount, errors, missed };
     }
 
+    function renderStatsAndLists(alignment) {
+      const total = validTargetTokens.length;
+      const correct = alignment.correctCount;
+      const missed = alignment.missedCount;
+      const wrong = alignment.wrongCount;
+      const acc = total > 0 ? Math.round((correct / total) * 100) : 0;
+
+      if (elStatTotal) elStatTotal.textContent = total;
+      if (elStatCorrect) elStatCorrect.textContent = correct;
+      if (elStatMissed) elStatMissed.textContent = missed;
+      if (elStatWrong) elStatWrong.textContent = wrong;
+      if (elStatAccuracy) elStatAccuracy.textContent = `${acc}%`;
+      if (elAccuracyBar) elAccuracyBar.style.width = `${acc}%`;
+      if (elAccuracyBarTop) elAccuracyBarTop.style.width = `${acc}%`;
+
+      if (elErrorListCount) {
+        elErrorListCount.textContent = `${alignment.errors.length} 筆`;
+      }
+      if (elErrorTableBody) {
+        if (alignment.errors.length === 0) {
+          elErrorTableBody.innerHTML = '<tr><td colspan="3" class="py-6 text-center text-stone-400">目前無錯誤發音紀錄</td></tr>';
+        } else {
+          elErrorTableBody.innerHTML = alignment.errors.map(err => `
+            <tr class="hover:bg-red-50/40">
+              <td class="py-1.5 px-2 text-stone-500">第 ${err.index} 字</td>
+              <td class="py-1.5 px-2 font-semibold text-red-700">${createCharChipHTML(err.expected, err.zhuyin)}</td>
+              <td class="py-1.5 px-2 text-stone-800">${err.spoken}</td>
+            </tr>
+          `).join('');
+        }
+      }
+
+      if (elMissedListCount) {
+        elMissedListCount.textContent = `${alignment.missed.length} 字`;
+      }
+      if (elMissedList) {
+        if (alignment.missed.length === 0) {
+          elMissedList.innerHTML = '目前無漏唸字';
+        } else {
+          elMissedList.innerHTML = alignment.missed.map(item => `
+            <span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+              <span class="text-[10px] text-amber-600 mr-0.5">${item.index}.</span>
+              ${createCharChipHTML(item.expected, item.zhuyin)}
+            </span>
+          `).join('');
+        }
+      }
+    }
+
     function updateAlignmentAndUI() {
       const combined = (finalTranscript + interimTranscript).trim();
       const fuzzy = elFuzzyToggle.checked;
@@ -1426,8 +1558,9 @@
 
       lastAlignment.states.forEach((st, idx) => {
         const el = document.getElementById(`tok-${idx}`);
-        if (!el) return;
-        el.className = `char-box state-${st.status}`;
+        if (el) el.className = `char-box state-${st.status}`;
+        const fsEl = document.getElementById(`fs-tok-${idx}`);
+        if (fsEl) fsEl.className = `char-box state-${st.status}`;
       });
 
       renderStatsAndLists(lastAlignment);
@@ -1468,6 +1601,7 @@
     function finishTest(reasonTitle) {
       if (isFinished) return;
       isFinished = true;
+      closeFullscreenReading();
       stopRecognitionOnly();
       clearTimeout(limitTimer);
 
@@ -1501,6 +1635,7 @@
     }
 
     function resetTest() {
+      closeFullscreenReading();
       stopRecognitionOnly();
       clearTimeout(limitTimer);
       isFinished = false;
@@ -1572,14 +1707,18 @@
     }
 
     function updateReconnectBadge(text, state = 'ok') {
-      if (!elReconnectBadge) return;
-      elReconnectBadge.textContent = text;
-      if (state === 'ok') {
-        elReconnectBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/80 text-emerald-700 border border-emerald-200';
-      } else if (state === 'warn') {
-        elReconnectBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300';
-      } else {
-        elReconnectBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300';
+      const cls = state === 'ok'
+        ? 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/80 text-emerald-700 border border-emerald-200'
+        : state === 'warn'
+          ? 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300'
+          : 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300';
+      if (elReconnectBadge) {
+        elReconnectBadge.textContent = text;
+        elReconnectBadge.className = cls;
+      }
+      if (elFsReconnectBadge) {
+        elFsReconnectBadge.textContent = text;
+        elFsReconnectBadge.className = cls;
       }
     }
 
@@ -1633,12 +1772,17 @@
           if (elMicVolumeText) {
             elMicVolumeText.textContent = pct > 8 ? `收音中 ${pct}%` : '等待聲音';
           }
+          if (elFsMicVolumeBar) elFsMicVolumeBar.style.width = `${pct}%`;
+          if (elFsMicVolumeText) {
+            elFsMicVolumeText.textContent = pct > 8 ? `收音中 ${pct}%` : '等待聲音';
+          }
           volumeAnimId = requestAnimationFrame(updateVolume);
         };
         updateVolume();
       } catch (err) {
         console.warn('無法啟動麥克風音量偵測:', err);
         if (elMicVolumeText) elMicVolumeText.textContent = '無權限';
+        if (elFsMicVolumeText) elFsMicVolumeText.textContent = '無權限';
       }
     }
 
@@ -1658,6 +1802,8 @@
       analyserNode = null;
       if (elMicVolumeBar) elMicVolumeBar.style.width = '0%';
       if (elMicVolumeText) elMicVolumeText.textContent = '等待聲音';
+      if (elFsMicVolumeBar) elFsMicVolumeBar.style.width = '0%';
+      if (elFsMicVolumeText) elFsMicVolumeText.textContent = '等待聲音';
     }
 
     function initSpeechRecognition() {
@@ -1775,6 +1921,9 @@
       elStartBtn.disabled = true;
       elStartBtn.classList.add('opacity-50', 'cursor-not-allowed');
       elFinishEarlyBtn.disabled = false;
+
+      // 開啟全螢幕朗讀模式（從第一個字開始大字體呈現）
+      openFullscreenReading();
 
       elStatusDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500';
       elStatusDotPing.classList.remove('hidden');
@@ -2098,6 +2247,7 @@
 
     elStartBtn.addEventListener('click', startTest);
     elFinishEarlyBtn.addEventListener('click', () => finishTest('已提前結束測驗，課文已自動隱藏'));
+    elFsFinishEarlyBtn.addEventListener('click', () => finishTest('已提前結束測驗，課文已自動隱藏'));
     elResetBtn.addEventListener('click', resetTest);
     elFuzzyToggle.addEventListener('change', updateAlignmentAndUI);
     elToggleRevealBtn.addEventListener('click', () => setPassageHidden(!isTextHidden));
